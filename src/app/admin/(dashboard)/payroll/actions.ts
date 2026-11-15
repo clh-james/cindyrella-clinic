@@ -368,6 +368,10 @@ export async function calculatePayrollRun(payrollRunId: string) {
     for (const comp of compensations as unknown as EmployeeCompensation[]) {
       const empAtt = attList.filter((a) => a.employee_id === comp.employee_id);
       const empComm = commList.filter((c) => c.employee_id === comp.employee_id);
+      const isAes =
+        (comp.position || "").toLowerCase().includes("aesthetician") ||
+        comp.employee_id === "54b6f2d8-4dd9-4075-982b-551692254de1" ||
+        (((comp as unknown as { employee_name?: string }).employee_name) || "").toLowerCase().includes("cloisa");
 
       const item = computeEmployeePayrollItem(comp, empAtt, empComm, {
         payrollRunId: run.id,
@@ -378,6 +382,7 @@ export async function calculatePayrollRun(payrollRunId: string) {
         cutoffIndex,
         lateRatePerMinute,
         standardDailyHours,
+        isAesthetician: isAes,
       });
 
       computedItems.push(item);

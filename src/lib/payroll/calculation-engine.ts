@@ -32,6 +32,7 @@ export interface CalculationOptions {
   cutoffIndex?: number; // 1 for 1st half, 2 for 2nd half
   lateRatePerMinute?: number; // Clinic policy: 10 pesos per minute late (default 10)
   standardDailyHours?: number; // Clinic standard shift hours (default 10)
+  isAesthetician?: boolean;
 }
 
 export function computeEmployeePayrollItem(
@@ -43,6 +44,15 @@ export function computeEmployeePayrollItem(
   const frequency = options.frequency || comp.payroll_frequency || "semi_monthly";
   const schedule = options.contributionSchedule || "split_50_50";
   const cutoffIndex = options.cutoffIndex || 1;
+
+  // Aesthetician check (role, position, or Cloisa)
+  const isAes =
+    options.isAesthetician ??
+    ((comp.position || "").toLowerCase().includes("aesthetician") ||
+      comp.employee_id === "54b6f2d8-4dd9-4075-982b-551692254de1" ||
+      (((comp as unknown as { employee_name?: string }).employee_name) || "").toLowerCase().includes("cloisa") ||
+      ((comp as unknown as { employee?: { roles?: { name?: string } } }).employee?.roles?.name || "").toLowerCase() === "aesthetician" ||
+      ((comp as unknown as { role?: string }).role || "").toLowerCase() === "aesthetician");
 
   // 1. Attendance Summary
   let daysPresent = 0;
@@ -59,31 +69,56 @@ export function computeEmployeePayrollItem(
 
   attendance.forEach((att) => {
     const st = ((att as unknown as { attendance_status?: string }).attendance_status || att.status) as string;
-    if (st === "present" || st === "timed_out" || st === "late") {
-      daysPresent++;
-      totalHoursWorked += Number(att.hours_worked || 0);
-      totalLateMinutes += Number(att.late_minutes || 0);
-      totalUndertimeMinutes += Number(att.undertime_minutes || 0);
-    } else if (st === "half_day") {
-      // Half-day duty: automatically counts as 0.5 day worked (kalahati ng arawang sahod)
-      daysPresent += 0.5;
-      if (comp.salary_type === "monthly") {
-        // For monthly salaried staff, deduct 0.5 day (half-day absence) from base monthly salary
-        daysAbsent += 0.5;
-      }
-      totalHoursWorked += Number(att.hours_worked || 0);
-      totalLateMinutes += Number(att.late_minutes || 0);
-      totalUndertimeMinutes += Number(att.undertime_minutes || 0);
-    } else if (st === "absent") {
-      daysAbsent++;
-    } else if (st === "on_leave") {
-      daysOnLeave++;
-      if (att.is_approved_leave) {
-        // Paid approved leave counts as paid hours
-        totalHoursWorked += 8;
+    const hasClockedIn = Boolean(att.time_in);
+
+    if (isAes) {
+      // Aesthetician rule: Once an aesthetician clocks in, count them as present for the day.
+      // They should not be marked late or have their pay reduced for clocking in after 10:00 AM.
+      if (hasClockedIn || st === "present" || st === "timed_out" || st === "late" || st === "on_break") {
         daysPresent++;
-      } else {
+        totalHoursWorked += Number(att.hours_worked || 0);
+        // late minutes and undertime are completely waived for aestheticians
+      } else if (st === "half_day") {
+        daysPresent += 0.5;
+        totalHoursWorked += Number(att.hours_worked || 0);
+      } else if (st === "absent") {
         daysAbsent++;
+      } else if (st === "on_leave") {
+        daysOnLeave++;
+        if (att.is_approved_leave) {
+          totalHoursWorked += 8;
+          daysPresent++;
+        } else {
+          daysAbsent++;
+        }
+      }
+    } else {
+      if (st === "present" || st === "timed_out" || st === "late") {
+        daysPresent++;
+        totalHoursWorked += Number(att.hours_worked || 0);
+        totalLateMinutes += Number(att.late_minutes || 0);
+        totalUndertimeMinutes += Number(att.undertime_minutes || 0);
+      } else if (st === "half_day") {
+        // Half-day duty: automatically counts as 0.5 day worked (kalahati ng arawang sahod)
+        daysPresent += 0.5;
+        if (comp.salary_type === "monthly") {
+          // For monthly salaried staff, deduct 0.5 day (half-day absence) from base monthly salary
+          daysAbsent += 0.5;
+        }
+        totalHoursWorked += Number(att.hours_worked || 0);
+        totalLateMinutes += Number(att.late_minutes || 0);
+        totalUndertimeMinutes += Number(att.undertime_minutes || 0);
+      } else if (st === "absent") {
+        daysAbsent++;
+      } else if (st === "on_leave") {
+        daysOnLeave++;
+        if (att.is_approved_leave) {
+          // Paid approved leave counts as paid hours
+          totalHoursWorked += 8;
+          daysPresent++;
+        } else {
+          daysAbsent++;
+        }
       }
     }
 
@@ -105,12 +140,13 @@ export function computeEmployeePayrollItem(
 
   // 2. Base Salary Calculation based on Salary Type
   let basicPay = 0;
-  const standardDailyRate =
-    comp.daily_rate > 0
-      ? comp.daily_rate
-      : comp.basic_salary > 0
-      ? Math.round((comp.basic_salary / 26) * 100) / 100
-      : 0;
+  const standardDailyRate = isAes
+    ? (comp.daily_rate > 0 ? comp.daily_rate : 800)
+    : comp.daily_rate > 0
+    ? comp.daily_rate
+    : comp.basic_salary > 0
+    ? Math.round((comp.basic_salary / 26) * 100) / 100
+    : 0;
 
   const standardDailyHours = options.standardDailyHours || 10;
   const standardHourlyRate =
@@ -120,7 +156,10 @@ export function computeEmployeePayrollItem(
       ? Math.round((standardDailyRate / standardDailyHours) * 100) / 100
       : 0;
 
-  if (comp.salary_type === "monthly") {
+  if (isAes) {
+    // Aesthetician rule: Pay them ₱800 for that day, even if they clock in after 10:00 AM
+    basicPay = Math.round(daysPresent * standardDailyRate * 100) / 100;
+  } else if (comp.salary_type === "monthly") {
     if (frequency === "semi_monthly") {
       basicPay = Math.round((comp.basic_salary / 2) * 100) / 100;
     } else if (frequency === "monthly") {
@@ -173,16 +212,26 @@ export function computeEmployeePayrollItem(
   });
 
   // 5. Tardy, Undertime, and Absence Deductions
-  const minuteRate = standardHourlyRate > 0 ? standardHourlyRate / 60 : 0;
+  let lateDeduction = 0;
+  let undertimeDeduction = 0;
+  let lateUndertimeTotal = 0;
   // Clinic policy: ₱10 per minute late (e.g. 11 mins late = ₱110.00 deduction)
   const lateRatePerMinute =
     options.lateRatePerMinute !== undefined ? options.lateRatePerMinute : 10;
-  const lateDeduction =
-    Math.round(totalLateMinutes * lateRatePerMinute * 100) / 100;
-  const undertimeDeduction =
-    Math.round(totalUndertimeMinutes * minuteRate * 100) / 100;
-  const lateUndertimeTotal =
-    Math.round((lateDeduction + undertimeDeduction) * 100) / 100;
+
+  if (isAes) {
+    // Aestheticians should not be marked late or have their pay reduced for clocking in after 10:00 AM
+    totalLateMinutes = 0;
+    totalUndertimeMinutes = 0;
+    lateDeduction = 0;
+    undertimeDeduction = 0;
+    lateUndertimeTotal = 0;
+  } else {
+    const minuteRate = standardHourlyRate > 0 ? standardHourlyRate / 60 : 0;
+    lateDeduction = Math.round(totalLateMinutes * lateRatePerMinute * 100) / 100;
+    undertimeDeduction = Math.round(totalUndertimeMinutes * minuteRate * 100) / 100;
+    lateUndertimeTotal = Math.round((lateDeduction + undertimeDeduction) * 100) / 100;
+  }
 
   // Unexcused Absence Deduction (for monthly salaried employees)
   let absenceDeduction = 0;

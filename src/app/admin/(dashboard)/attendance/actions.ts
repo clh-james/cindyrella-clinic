@@ -67,6 +67,46 @@ async function uploadAttendanceSelfie(
 }
 
 /**
+ * Helper to check if staff member is an aesthetician
+ * (by role, position in employee_compensation, or Cloisa)
+ */
+export async function checkIfAesthetician(
+  staffId: string,
+  fullName?: string,
+  role?: string
+): Promise<boolean> {
+  if (fullName && fullName.toLowerCase().includes("cloisa")) return true;
+  if (role && role.toLowerCase() === "aesthetician") return true;
+
+  try {
+    const supabase = createAdminClient();
+    const { data: staffData } = await supabase
+      .from("staff")
+      .select("full_name, roles(name)")
+      .eq("id", staffId)
+      .maybeSingle();
+
+    if (staffData?.full_name && staffData.full_name.toLowerCase().includes("cloisa")) return true;
+    const rName =
+      (staffData?.roles as any)?.name ||
+      (Array.isArray(staffData?.roles) ? (staffData?.roles as any)[0]?.name : "");
+    if (rName && rName.toLowerCase() === "aesthetician") return true;
+
+    const { data: comp } = await supabase
+      .from("employee_compensation")
+      .select("position")
+      .eq("employee_id", staffId)
+      .maybeSingle();
+
+    if (comp?.position && comp.position.toLowerCase().includes("aesthetician")) return true;
+  } catch {
+    // fallback
+  }
+
+  return false;
+}
+
+/**
  * Record Employee Self-Service Time In
  */
 export async function recordTimeIn(notes?: string, photoDataUrl?: string) {
@@ -129,9 +169,12 @@ export async function recordTimeIn(notes?: string, photoDataUrl?: string) {
     }
   }
 
+  const isAes = await checkIfAesthetician(staff.id, staff.fullName, staff.role);
   const timeInIso = now.toISOString();
-  const lateMinutes = calculateLateMinutes(timeInIso, scheduledStart, graceMinutes);
-  const status: AttendanceStatus = lateMinutes > 0 ? "late" : "present";
+  // Aesthetician rule: Aestheticians should not be marked late or have pay reduced for clocking in after 10:00 AM.
+  // Once an aesthetician clocks in, count them as present for the day.
+  const lateMinutes = isAes ? 0 : calculateLateMinutes(timeInIso, scheduledStart, graceMinutes);
+  const status: AttendanceStatus = isAes ? "present" : (lateMinutes > 0 ? "late" : "present");
 
   let recordId: string;
 
@@ -389,12 +432,13 @@ export async function recordTimeOut(notes?: string, photoDataUrl?: string) {
   // Upload selfie if provided
   const photoUrl = await uploadAttendanceSelfie(supabase, staff.id, "time_out", photoDataUrl);
 
+  const isAes = await checkIfAesthetician(staff.id, staff.fullName, staff.role);
   const timeOutIso = now.toISOString();
   const breakMins = Number(record.break_minutes || 0);
   const hoursWorked = calculateWorkingHours(record.time_in, timeOutIso, breakMins);
   const scheduledStart = record.scheduled_start_time || "10:00:00";
   const scheduledEnd = record.scheduled_end_time || "20:00:00";
-  const undertimeMinutes = calculateUndertimeMinutes(timeOutIso, scheduledEnd, scheduledStart);
+  const undertimeMinutes = isAes ? 0 : calculateUndertimeMinutes(timeOutIso, scheduledEnd, scheduledStart);
 
   // Construct notes with selfie metadata
   let notePayload = notes ? (record.notes ? `${record.notes} | ${notes}` : notes) : record.notes;
@@ -611,8 +655,9 @@ export async function reviewAttendanceCorrection(params: {
         const hoursWorked = calculateWorkingHours(timeIn, timeOut, breakMins);
         const scheduledStart = record.scheduled_start_time || "10:00:00";
         const scheduledEnd = record.scheduled_end_time || "20:00:00";
-        const lateMins = calculateLateMinutes(timeIn, scheduledStart);
-        const undertimeMins = calculateUndertimeMinutes(timeOut, scheduledEnd, scheduledStart);
+        const isAes = await checkIfAesthetician(correction.employee_id);
+        const lateMins = isAes ? 0 : calculateLateMinutes(timeIn, scheduledStart);
+        const undertimeMins = isAes ? 0 : calculateUndertimeMinutes(timeOut, scheduledEnd, scheduledStart);
         const status = determineAttendanceStatus({
           workDate: record.work_date,
           timeIn,
@@ -622,6 +667,7 @@ export async function reviewAttendanceCorrection(params: {
           scheduledStart,
           scheduledEnd,
           isApprovedLeave: record.is_approved_leave,
+          isAesthetician: isAes,
         });
 
         await supabase
@@ -779,6 +825,7 @@ export async function getStaffAttendanceDashboard(params: {
     const bName = r.branch?.name || "Main Clinic";
     const empName = r.staff?.full_name || "Clinic Staff";
     const pos = r.staff?.roles?.name || "Staff";
+    const isAes = pos.toLowerCase() === "aesthetician" || empName.toLowerCase().includes("cloisa");
 
     const status = determineAttendanceStatus({
       workDate: r.work_date,
@@ -790,6 +837,7 @@ export async function getStaffAttendanceDashboard(params: {
       scheduledEnd: r.scheduled_end_time || "20:00:00",
       isApprovedLeave: r.is_approved_leave,
       hasPendingCorrection: r.correction_status === "pending",
+      isAesthetician: isAes,
     });
 
     let timeInPhoto = r.time_in_photo_url || null;
@@ -827,10 +875,10 @@ export async function getStaffAttendanceDashboard(params: {
       break_minutes: r.break_minutes || 0,
       breaks: r.breaks || [],
       hours_worked: Number(r.hours_worked || 0),
-      late_minutes: Number(r.late_minutes || 0),
-      undertime_minutes: Number(r.undertime_minutes || 0),
+      late_minutes: isAes ? 0 : Number(r.late_minutes || 0),
+      undertime_minutes: isAes ? 0 : Number(r.undertime_minutes || 0),
       approved_overtime_minutes: Number(r.approved_overtime_minutes || 0),
-      attendance_status: status,
+      attendance_status: isAes && (status === "late" || (r.time_in && !r.time_out)) ? "present" : status,
       correction_status: r.correction_status || "none",
       is_approved_leave: r.is_approved_leave || false,
       leave_type: r.leave_type || null,
@@ -912,6 +960,8 @@ export async function getEmployeeSelfAttendance(dateStr?: string) {
   const scheduledStart = schedule?.scheduled_start || recordRaw?.scheduled_start_time || "10:00:00";
   const scheduledEnd = schedule?.scheduled_end || recordRaw?.scheduled_end_time || "20:00:00";
 
+  const isAes = await checkIfAesthetician(staff.id, staff.fullName, staff.role);
+
   const status = determineAttendanceStatus({
     workDate: queryDate,
     timeIn: recordRaw?.time_in || null,
@@ -922,6 +972,7 @@ export async function getEmployeeSelfAttendance(dateStr?: string) {
     scheduledEnd,
     isApprovedLeave: recordRaw?.is_approved_leave,
     hasPendingCorrection: recordRaw?.correction_status === "pending",
+    isAesthetician: isAes,
   });
 
   // 5. Fetch past 7 days records for recent history
@@ -959,6 +1010,9 @@ export async function getEmployeeSelfAttendance(dateStr?: string) {
     }
     return {
       ...r,
+      late_minutes: isAes ? 0 : Number(r.late_minutes || 0),
+      undertime_minutes: isAes ? 0 : Number(r.undertime_minutes || 0),
+      attendance_status: isAes && (r.attendance_status === "late" || (r.time_in && !r.time_out)) ? "present" : r.attendance_status,
       time_in_photo_url: tInPhoto,
       time_out_photo_url: tOutPhoto,
       notes: rNotes,
@@ -978,7 +1032,9 @@ export async function getEmployeeSelfAttendance(dateStr?: string) {
     currentRecord: recordRaw
       ? {
           ...recordRaw,
-          attendance_status: status,
+          late_minutes: isAes ? 0 : Number(recordRaw.late_minutes || 0),
+          undertime_minutes: isAes ? 0 : Number(recordRaw.undertime_minutes || 0),
+          attendance_status: isAes && (status === "late" || (recordRaw.time_in && !recordRaw.time_out)) ? "present" : status,
           breaks: recordRaw.breaks || [],
           time_in_photo_url: selfTimeInPhoto,
           time_out_photo_url: selfTimeOutPhoto,
@@ -1172,11 +1228,14 @@ export async function getPayrollAttendanceSummaries(params: {
   const summaries = (staffList || []).map((st: any) => {
     const pos = st.roles?.name || "Staff";
     const bName = st.branches?.name || "Main Clinic";
+    const isAes = pos.toLowerCase() === "aesthetician" || (st.full_name || "").toLowerCase().includes("cloisa");
     const empRecords = (rawRecords || [])
       .filter((r) => r.employee_id === st.id)
       .map((r: any) => ({
         ...r,
-        attendance_status: r.attendance_status || r.status,
+        late_minutes: isAes ? 0 : Number(r.late_minutes || 0),
+        undertime_minutes: isAes ? 0 : Number(r.undertime_minutes || 0),
+        attendance_status: isAes && (r.attendance_status === "late" || (r.time_in && !r.time_out)) ? "present" : (r.attendance_status || r.status),
       }));
 
     return compilePayrollAttendanceSummary(

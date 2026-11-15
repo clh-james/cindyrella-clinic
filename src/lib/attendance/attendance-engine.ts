@@ -72,9 +72,10 @@ export function calculateLateMinutes(
   timeInStr: string | null | undefined,
   scheduledStartStr: string,
   gracePeriodMinutes: number = 0,
-  shiftDateStr?: string
+  shiftDateStr?: string,
+  isAesthetician?: boolean
 ): number {
-  if (!timeInStr) return 0;
+  if (!timeInStr || isAesthetician) return 0;
 
   const actualTotalMins = getMinutesFromMidnightInTimezone(timeInStr);
   const scheduledStartMins = parseTimeToMinutes(scheduledStartStr);
@@ -95,9 +96,10 @@ export function calculateLateMinutes(
 export function calculateUndertimeMinutes(
   timeOutStr: string | null | undefined,
   scheduledEndStr: string,
-  scheduledStartStr: string
+  scheduledStartStr: string,
+  isAesthetician?: boolean
 ): number {
-  if (!timeOutStr) return 0;
+  if (!timeOutStr || isAesthetician) return 0;
 
   const actualTotalMins = getMinutesFromMidnightInTimezone(timeOutStr);
   const scheduledEndMins = parseTimeToMinutes(scheduledEndStr);
@@ -152,6 +154,7 @@ export function determineAttendanceStatus(params: {
   isRestDay?: boolean;
   hasPendingCorrection?: boolean;
   referenceNow?: Date;
+  isAesthetician?: boolean;
 }): AttendanceStatus {
   const now = params.referenceNow || new Date();
   const grace = params.gracePeriodMinutes ?? 15;
@@ -183,6 +186,11 @@ export function determineAttendanceStatus(params: {
 
   // 6. Timed in but no time out:
   if (params.timeIn && !params.timeOut) {
+    // Aesthetician rule: Once clocked in, count them as present for the day (never late)
+    if (params.isAesthetician) {
+      return "present";
+    }
+
     const endStr = params.scheduledEnd.length === 5 ? `${params.scheduledEnd}:00` : params.scheduledEnd;
     const workDateObj = new Date(`${params.workDate}T${endStr}+08:00`);
     const overnight = isOvernightShift(params.scheduledStart, params.scheduledEnd);
@@ -440,34 +448,57 @@ export function compilePayrollAttendanceSummary(
   let absencesCount = 0;
   let incompleteRecordsCount = 0;
 
+  const isAes = position.toLowerCase().includes("aesthetician") || employeeName.toLowerCase().includes("cloisa");
+
   for (const r of records) {
     if (r.employee_id !== employeeId) continue;
 
     daysScheduled++;
 
-    if (r.attendance_status === "present" || r.attendance_status === "late" || r.attendance_status === "timed_out") {
-      daysWorked++;
-      totalHoursWorked += Number(r.hours_worked || 0);
-      totalLateMinutes += Number(r.late_minutes || 0);
-      totalUndertimeMinutes += Number(r.undertime_minutes || 0);
-      approvedOvertimeHours += Number(r.approved_overtime_minutes || 0) / 60;
-    } else if (r.attendance_status === "half_day" || (r as unknown as { status?: string }).status === "half_day") {
-      // Half-day counts as 0.5 day worked for accurate wage calculation
-      daysWorked += 0.5;
-      totalHoursWorked += Number(r.hours_worked || 0);
-      totalLateMinutes += Number(r.late_minutes || 0);
-      totalUndertimeMinutes += Number(r.undertime_minutes || 0);
-      approvedOvertimeHours += Number(r.approved_overtime_minutes || 0) / 60;
-    } else if (r.attendance_status === "on_approved_leave") {
-      approvedLeaveDays++;
-    } else if (r.attendance_status === "rest_day") {
-      restDaysCount++;
-    } else if (r.attendance_status === "absent") {
-      absencesCount++;
-    } else if (r.attendance_status === "incomplete" || (!r.time_out && r.time_in)) {
-      incompleteRecordsCount++;
-      // Do not silently omit hours if partially worked
-      totalHoursWorked += Number(r.hours_worked || 0);
+    if (isAes) {
+      // Aesthetician rule: Once clocked in, count as present for the day. Never late.
+      if (r.time_in || r.attendance_status === "present" || r.attendance_status === "late" || r.attendance_status === "timed_out") {
+        daysWorked++;
+        totalHoursWorked += Number(r.hours_worked || 0);
+        // late and undertime are waived
+      } else if (r.attendance_status === "half_day" || (r as unknown as { status?: string }).status === "half_day") {
+        daysWorked += 0.5;
+        totalHoursWorked += Number(r.hours_worked || 0);
+      } else if (r.attendance_status === "on_approved_leave") {
+        approvedLeaveDays++;
+      } else if (r.attendance_status === "rest_day") {
+        restDaysCount++;
+      } else if (r.attendance_status === "absent") {
+        absencesCount++;
+      } else if (r.attendance_status === "incomplete") {
+        incompleteRecordsCount++;
+        totalHoursWorked += Number(r.hours_worked || 0);
+      }
+    } else {
+      if (r.attendance_status === "present" || r.attendance_status === "late" || r.attendance_status === "timed_out") {
+        daysWorked++;
+        totalHoursWorked += Number(r.hours_worked || 0);
+        totalLateMinutes += Number(r.late_minutes || 0);
+        totalUndertimeMinutes += Number(r.undertime_minutes || 0);
+        approvedOvertimeHours += Number(r.approved_overtime_minutes || 0) / 60;
+      } else if (r.attendance_status === "half_day" || (r as unknown as { status?: string }).status === "half_day") {
+        // Half-day counts as 0.5 day worked for accurate wage calculation
+        daysWorked += 0.5;
+        totalHoursWorked += Number(r.hours_worked || 0);
+        totalLateMinutes += Number(r.late_minutes || 0);
+        totalUndertimeMinutes += Number(r.undertime_minutes || 0);
+        approvedOvertimeHours += Number(r.approved_overtime_minutes || 0) / 60;
+      } else if (r.attendance_status === "on_approved_leave") {
+        approvedLeaveDays++;
+      } else if (r.attendance_status === "rest_day") {
+        restDaysCount++;
+      } else if (r.attendance_status === "absent") {
+        absencesCount++;
+      } else if (r.attendance_status === "incomplete" || (!r.time_out && r.time_in)) {
+        incompleteRecordsCount++;
+        // Do not silently omit hours if partially worked
+        totalHoursWorked += Number(r.hours_worked || 0);
+      }
     }
   }
 
