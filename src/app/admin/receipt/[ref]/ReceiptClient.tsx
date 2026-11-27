@@ -120,6 +120,16 @@ export function ReceiptClient({ type, data }: { type: "appointment" | "retail"; 
     const match = data.discount_reason.match(/\[Classification:([^\]]+)\]/i);
     if (match) clientClassification = match[1];
   }
+
+  let paymentReference = "";
+  if (data.notes) {
+    const refMatch = data.notes.match(/\[PaymentRef:([^\]]+)\]/i);
+    if (refMatch) paymentReference = refMatch[1].trim();
+  }
+  if (!paymentReference && data.discount_reason) {
+    const refMatch = data.discount_reason.match(/\[PaymentRef:([^\]]+)\]/i);
+    if (refMatch) paymentReference = refMatch[1].trim();
+  }
   const formattedClassification = (() => {
     const norm = (clientClassification || "").toLowerCase();
     if (norm === "booked") return "Booked";
@@ -151,6 +161,7 @@ export function ReceiptClient({ type, data }: { type: "appointment" | "retail"; 
           discount,
           totalAmount,
           paymentMethod,
+          paymentReference: paymentReference || undefined,
           amountPaid: totalAmount,
           verificationUrl,
         },
@@ -350,8 +361,14 @@ export function ReceiptClient({ type, data }: { type: "appointment" | "retail"; 
             <p className="font-bold mb-1">PAYMENT DETAILS</p>
             <div className="flex justify-between">
               <span>Method:</span>
-              <span className="uppercase">{paymentMethod.replace('_', ' ')}</span>
+              <span className="uppercase">{paymentMethod.replace(/_/g, ' ')}</span>
             </div>
+            {paymentReference && (
+              <div className="flex justify-between">
+                <span>Ref No.:</span>
+                <span className="font-mono">{paymentReference}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span>Amount Paid:</span>
               <span>₱{totalAmount.toLocaleString()}</span>

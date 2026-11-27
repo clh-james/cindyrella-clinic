@@ -492,7 +492,7 @@ export function TransactionsClient({
               {/* Action Buttons */}
               <div className="flex items-center justify-between pt-1 gap-2">
                 <span className="text-[11px] text-ink-soft capitalize bg-pale/70 px-2 py-0.5 rounded">
-                  Method: {t.method}
+                  Method: {(t.method || "").replace(/_/g, " ")}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -602,7 +602,7 @@ export function TransactionsClient({
                       )}
                     </td>
                     <td className="px-6 py-4 text-ink-soft capitalize">{t.type}</td>
-                    <td className="px-6 py-4 text-ink-soft capitalize">{t.method}</td>
+                    <td className="px-6 py-4 text-ink-soft capitalize">{(t.method || "").replace(/_/g, " ")}</td>
                     <td className="px-6 py-4 text-right font-bold text-ink">{peso(t.amount)}</td>
                     <td className="px-6 py-4">
                       <span className={`px-2 py-1 rounded-md text-xs font-bold uppercase ${

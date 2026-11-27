@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useTransition } from "react";
 import { 
   BarChart3, TrendingUp, CalendarDays, WalletCards, BriefcaseMedical, UserRoundCog,
-  CreditCard, Banknote, Smartphone, Scale, ArrowRight, FileSpreadsheet, Calendar
+  CreditCard, Banknote, Smartphone, Landmark, Scale, ArrowRight, FileSpreadsheet, Calendar
 } from "lucide-react";
 
 const peso = (n: number) => `₱${n.toLocaleString("en-PH")}`;
@@ -51,6 +51,7 @@ export function ReportsClient({
       cash: 0,
       gcash: 0,
       card: 0,
+      bankTransfer: 0,
     };
     
     [...appointments.filter(a => a.payment_status === "paid"), ...sales].forEach(item => {
@@ -58,6 +59,7 @@ export function ReportsClient({
       const amount = item.amount_due || item.total_amount || 0;
       if (method.includes("cash")) paymentMethods.cash += amount;
       else if (method.includes("gcash") || method.includes("maya")) paymentMethods.gcash += amount;
+      else if (method.includes("bank") || method.includes("transfer")) paymentMethods.bankTransfer += amount;
       else paymentMethods.card += amount;
     });
 
@@ -316,9 +318,16 @@ export function ReportsClient({
             <div className="flex items-center justify-between p-3 border border-line rounded-xl">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-pale rounded-lg text-ink-soft"><CreditCard size={16} /></div>
-                <span className="text-sm font-medium text-ink">Card / Bank</span>
+                <span className="text-sm font-medium text-ink">Credit / Debit Card</span>
               </div>
               <span className="font-bold text-ink">{peso(stats.paymentMethods.card)}</span>
+            </div>
+            <div className="flex items-center justify-between p-3 border border-line rounded-xl">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-pale rounded-lg text-ink-soft"><Landmark size={16} /></div>
+                <span className="text-sm font-medium text-ink">Bank Transfer</span>
+              </div>
+              <span className="font-bold text-ink">{peso(stats.paymentMethods.bankTransfer)}</span>
             </div>
           </div>
         </div>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState, useMemo, useEffect } from "react";
 import type { } from "@/lib/supabase/types";
 import { 
-  ShoppingCart, Minus, Plus, CreditCard, Banknote, ScanLine, 
+  ShoppingCart, Minus, Plus, CreditCard, Banknote, ScanLine, Landmark,
   Loader2, Search, X, CheckCircle2,
   Trash2, AlertTriangle, Package as PackageIcon,
   BriefcaseMedical, User, History, ReceiptText, Printer, Bluetooth, Scale,
@@ -38,7 +38,7 @@ export function POSClient({
 }) {
   const [mode, setMode] = useState<"walkin" | "retail">("walkin");
   const [cart, setCart] = useState<{ id: string; name: string; price: number; quantity: number; maxStock?: number }[]>([]);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "maya">("cash");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "maya" | "bank_transfer">("cash");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [clientClassification, setClientClassification] = useState<"walk-in" | "booked" | "boosting_from_main">("walk-in");
@@ -166,11 +166,32 @@ export function POSClient({
   const [cashReceived, setCashReceived] = useState<number | "">("");
   const [referenceNumber, setReferenceNumber] = useState("");
   
+  const PAYMENT_METHOD_OPTIONS = [
+    { id: "cash", label: "Cash", icon: Banknote },
+    { id: "card", label: "Card", icon: CreditCard },
+    { id: "maya", label: "Maya/GCash", icon: ScanLine },
+    { id: "bank_transfer", label: "Bank Transfer", icon: Landmark },
+  ] as const;
+
+  const PAYMENT_METHOD_LABELS: Record<string, string> = {
+    cash: "Cash",
+    card: "Card",
+    credit_card: "Card",
+    maya: "Maya / GCash",
+    bank_transfer: "Bank Transfer",
+    gcash: "GCash",
+  };
+
+  // Payment Method formatting helper
+  const getPaymentMethodLabel = (method: string) =>
+    PAYMENT_METHOD_LABELS[method] || method.replace(/_/g, " ");
+
   // Success Flow State
   const [successData, setSuccessData] = useState<{
     referenceNumber: string;
     totalPaid: number;
     paymentMethod: string;
+    paymentReference?: string;
     change: number;
     customerName: string;
     clientClassification: "walk-in" | "booked" | "boosting_from_main";
@@ -416,6 +437,7 @@ export function POSClient({
     setError(null);
 
     let res;
+    const trimmedPaymentRef = referenceNumber.trim() || undefined;
     if (mode === "walkin") {
       res = await processPOSWalkin({
         items: cart,
@@ -426,6 +448,7 @@ export function POSClient({
         handledBy: handledBy || undefined,
         handlers: allHandlersPayload,
         paymentMethod,
+        paymentReference: trimmedPaymentRef,
         amountDue: total,
         discountAmount,
         discountReason
@@ -438,6 +461,7 @@ export function POSClient({
         customerPhone: customerPhone || undefined,
         clientClassification,
         paymentMethod,
+        paymentReference: trimmedPaymentRef,
         amountDue: total,
         discountAmount,
         discountReason
@@ -480,6 +504,7 @@ export function POSClient({
         discount: discountAmount,
         totalAmount: total,
         paymentMethod,
+        paymentReference: trimmedPaymentRef,
         amountPaid: total,
         change: changeAmount > 0 ? changeAmount : 0,
         verificationUrl: typeof window !== "undefined" ? `${window.location.origin}/verify/${refNumber}` : undefined,
@@ -491,6 +516,7 @@ export function POSClient({
         referenceNumber: refNumber,
         totalPaid: total,
         paymentMethod,
+        paymentReference: trimmedPaymentRef,
         change: changeAmount > 0 ? changeAmount : 0,
         customerName: customerName || (mode === "walkin" ? "Walk-in Customer" : "Retail Customer"),
         clientClassification,
@@ -579,8 +605,14 @@ export function POSClient({
             </div>
             <div className="flex justify-between items-center py-2 border-b border-line border-dashed">
               <span className="text-ink-soft">Payment Method</span>
-              <span className="font-medium text-ink capitalize">{successData.paymentMethod}</span>
+              <span className="font-medium text-ink">{getPaymentMethodLabel(successData.paymentMethod)}</span>
             </div>
+            {successData.paymentReference && (
+              <div className="flex justify-between items-center py-2 border-b border-line border-dashed">
+                <span className="text-ink-soft">Reference No.</span>
+                <span className="font-mono text-sm font-medium text-ink">{successData.paymentReference}</span>
+              </div>
+            )}
             {successData.paymentMethod === "cash" && (
               <div className="flex justify-between items-center py-2 border-b border-line border-dashed">
                 <span className="text-ink-soft">Change</span>
@@ -735,6 +767,37 @@ export function POSClient({
               </div>
             </div>
             
+            {/* Compact Payment Method Switcher inside Modal */}
+            <div className="mb-4 bg-white p-3 rounded-xl border border-line shadow-2xs">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-semibold text-ink-soft uppercase tracking-wider">Payment Method</span>
+                <span className="text-[11px] font-bold text-royal">
+                  {getPaymentMethodLabel(paymentMethod)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 xs:grid-cols-4 gap-1.5">
+                {PAYMENT_METHOD_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      className={`py-1.5 px-1.5 text-[11px] font-semibold rounded-lg transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                        active
+                          ? "bg-royal text-white shadow-xs"
+                          : "bg-pale/70 text-ink-soft hover:bg-pale hover:text-ink"
+                      }`}
+                    >
+                      <Icon size={13} />
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {paymentMethod === "cash" && (
               <div className="space-y-4">
                 <div>
@@ -769,18 +832,32 @@ export function POSClient({
               </div>
             )}
             
-            {(paymentMethod === "card" || paymentMethod === "maya") && (
-              <div className="space-y-4">
+            {(paymentMethod === "card" || paymentMethod === "maya" || paymentMethod === "bank_transfer") && (
+              <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-medium text-ink mb-2">Reference / Approval Number</label>
+                  <label className="block text-sm font-medium text-ink mb-2">
+                    {paymentMethod === "bank_transfer"
+                      ? "Bank & Transfer Reference No. (Optional)"
+                      : "Reference / Approval Number (Optional)"}
+                  </label>
                   <input 
                     type="text" 
                     value={referenceNumber}
                     onChange={e => setReferenceNumber(e.target.value)}
-                    className="w-full p-4 rounded-xl border border-line focus:border-royal outline-none focus:ring-2 focus:ring-royal/20"
-                    placeholder="Enter reference number..."
+                    className="w-full p-3.5 sm:p-4 rounded-xl border border-line bg-white focus:border-royal outline-none focus:ring-2 focus:ring-royal/20 text-sm"
+                    placeholder={
+                      paymentMethod === "bank_transfer"
+                        ? "e.g. BDO / BPI / UnionBank Ref #..."
+                        : "Enter reference number..."
+                    }
                   />
                 </div>
+                {paymentMethod === "bank_transfer" && (
+                  <p className="text-xs text-ink-soft bg-blue-50/70 border border-blue-200/70 text-blue-900 rounded-xl px-3 py-2 flex items-center gap-2">
+                    <Landmark size={14} className="text-royal shrink-0" />
+                    <span>Recorded under Bank Transfers — will not be added to cashier drawer cash count.</span>
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -1465,28 +1542,28 @@ export function POSClient({
             {/* Payment Method Selector */}
             <div className="p-4 sm:p-5">
               <p className="text-[10px] sm:text-xs font-semibold text-ink-soft uppercase tracking-wider mb-2 sm:mb-3">Payment Method</p>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4 sm:mb-5">
-                <button 
-                  onClick={() => setPaymentMethod("cash")} 
-                  className={`flex flex-col items-center justify-center gap-1 sm:gap-2 p-2 sm:p-3 rounded-xl border-2 transition-all ${paymentMethod === "cash" ? "border-royal bg-royal/5 text-royal" : "border-line text-ink-soft hover:border-royal/30 hover:bg-pale"}`}
-                >
-                  <Banknote size={20} className={paymentMethod === "cash" ? "text-royal" : ""} /> 
-                  <span className="text-[10px] sm:text-xs font-semibold">Cash</span>
-                </button>
-                <button 
-                  onClick={() => setPaymentMethod("card")} 
-                  className={`flex flex-col items-center justify-center gap-1 sm:gap-2 p-2 sm:p-3 rounded-xl border-2 transition-all ${paymentMethod === "card" ? "border-royal bg-royal/5 text-royal" : "border-line text-ink-soft hover:border-royal/30 hover:bg-pale"}`}
-                >
-                  <CreditCard size={20} className={paymentMethod === "card" ? "text-royal" : ""} /> 
-                  <span className="text-[10px] sm:text-xs font-semibold">Card</span>
-                </button>
-                <button 
-                  onClick={() => setPaymentMethod("maya")} 
-                  className={`flex flex-col items-center justify-center gap-1 sm:gap-2 p-2 sm:p-3 rounded-xl border-2 transition-all ${paymentMethod === "maya" ? "border-royal bg-royal/5 text-royal" : "border-line text-ink-soft hover:border-royal/30 hover:bg-pale"}`}
-                >
-                  <ScanLine size={20} className={paymentMethod === "maya" ? "text-royal" : ""} /> 
-                  <span className="text-[10px] sm:text-xs font-semibold text-center leading-tight">Maya/GCash</span>
-                </button>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4 sm:mb-5">
+                {PAYMENT_METHOD_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      className={`flex flex-col items-center justify-center gap-1 sm:gap-1.5 p-2 sm:p-2.5 rounded-xl border-2 transition-all cursor-pointer ${
+                        active
+                          ? "border-royal bg-royal/5 text-royal"
+                          : "border-line text-ink-soft hover:border-royal/30 hover:bg-pale"
+                      }`}
+                    >
+                      <Icon size={18} className={active ? "text-royal" : ""} />
+                      <span className="text-[10px] sm:text-[11px] font-semibold text-center leading-tight">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {error && <div className="mb-3 sm:mb-4 p-2 sm:p-3 bg-red-50 text-red-600 text-[10px] sm:text-sm rounded-lg flex items-center gap-2"><AlertTriangle size={14}/>{error}</div>}

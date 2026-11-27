@@ -172,6 +172,7 @@ export interface ReceiptPayload {
   discount: number;
   totalAmount: number;
   paymentMethod: string;
+  paymentReference?: string;
   amountPaid?: number;
   change?: number;
   verificationUrl?: string;
@@ -349,9 +350,16 @@ export function buildReceiptEscPos(receiptData: ReceiptPayload): Uint8Array {
 
   buffer.push(
     ...encoder.encode(
-      padLine("Method:", receiptData.paymentMethod.toUpperCase().replace("_", " ")) + "\n"
+      padLine("Method:", receiptData.paymentMethod.toUpperCase().replace(/_/g, " ")) + "\n"
     )
   );
+  if (receiptData.paymentReference) {
+    buffer.push(
+      ...encoder.encode(
+        padLine("Ref No.:", receiptData.paymentReference.slice(0, 22)) + "\n"
+      )
+    );
+  }
   const amountPaid = receiptData.amountPaid ?? receiptData.totalAmount;
   buffer.push(
     ...encoder.encode(

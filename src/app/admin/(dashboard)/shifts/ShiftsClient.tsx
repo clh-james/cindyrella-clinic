@@ -8,7 +8,7 @@ import {
   WalletCards, Play, Square, AlertCircle, FileText, Filter, LayoutDashboard, 
   Clock, History, FileSearch, Search, UserCheck, CheckCircle2, ArrowLeft, 
   ExternalLink, Loader2, AlertTriangle, ShieldCheck, Banknote, CreditCard, 
-  RefreshCw, X 
+  Landmark, RefreshCw, X 
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -755,10 +755,12 @@ export function ShiftsClient({ branches, initialShifts, currentUserId, currentUs
                                     <span className="inline-flex items-center gap-1 text-[10px] uppercase font-semibold text-ink-soft mt-0.5">
                                       {tx.payment_method === "cash" ? (
                                         <Banknote size={11} className="text-green-600" />
+                                      ) : tx.payment_method === "bank_transfer" ? (
+                                        <Landmark size={11} className="text-royal" />
                                       ) : (
                                         <CreditCard size={11} className="text-royal" />
                                       )}
-                                      {tx.payment_method || "cash"}
+                                      {(tx.payment_method || "cash").replace(/_/g, " ")}
                                     </span>
                                   </div>
                                 </div>

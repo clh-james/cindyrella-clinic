@@ -28,6 +28,7 @@ export async function processPOSWalkin(input: {
   handledBy?: string;
   handlers?: POSHandlerAssignment[];
   paymentMethod: string;
+  paymentReference?: string;
   amountDue: number;
   discountAmount?: number;
   discountReason?: string;
@@ -99,7 +100,7 @@ export async function processPOSWalkin(input: {
     safeHandlerId = primary.staffId;
   }
   
-  // Save all items, classification, and handlers in notes
+  // Save all items, classification, handlers, and optional payment reference in notes
   const itemsJson = JSON.stringify(input.items);
   let notesWithClassification = `${itemsJson}\n[Classification:${safeClassification}]`;
   if (safeHandlerId) {
@@ -107,6 +108,10 @@ export async function processPOSWalkin(input: {
   }
   if (handlers.length > 0) {
     notesWithClassification += `\n[Handlers:${JSON.stringify(handlers)}]`;
+  }
+  const safePaymentRef = input.paymentReference?.trim().replace(/[\[\]]/g, "");
+  if (safePaymentRef) {
+    notesWithClassification += `\n[PaymentRef:${safePaymentRef}]`;
   }
   
   // Safe payment method mapping for PostgreSQL enum payment_method
@@ -215,6 +220,7 @@ export async function processPOSRetail(input: {
   items: { id: string; price: number; quantity: number }[];
   branchId: string;
   paymentMethod: string;
+  paymentReference?: string;
   amountDue: number;
   customerName?: string;
   customerPhone?: string;
@@ -284,6 +290,13 @@ export async function processPOSRetail(input: {
   // 1. Create Sale Record
   const referenceNumber = generateReference();
   const safeClassification = input.clientClassification || "walk-in";
+  const safeRetailPaymentRef = input.paymentReference?.trim().replace(/[\[\]]/g, "");
+  let combinedReason = input.discountReason?.trim() || "";
+  if (safeRetailPaymentRef) {
+    combinedReason = combinedReason
+      ? `${combinedReason} [PaymentRef:${safeRetailPaymentRef}]`
+      : `[PaymentRef:${safeRetailPaymentRef}]`;
+  }
   const salePayload: Record<string, unknown> = {
     reference_number: referenceNumber,
     total_amount: Math.round(Number(input.amountDue)),
@@ -292,7 +305,7 @@ export async function processPOSRetail(input: {
     branch_id: input.branchId,
     customer_id: customerId,
     discount_amount: Math.round(Number(input.discountAmount || 0)),
-    discount_reason: input.discountReason || null,
+    discount_reason: combinedReason || null,
     client_classification: safeClassification,
   };
 
