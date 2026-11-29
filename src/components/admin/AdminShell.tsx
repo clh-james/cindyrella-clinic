@@ -146,11 +146,25 @@ export function AdminShell({
   // Inactivity Auto Logout (30 minutes) and Server Activity Ping
   useEffect(() => {
     let timeoutId: NodeJS.Timeout;
+    let lastActivityAt = Date.now();
+    const PING_INTERVAL_MS = 10 * 60 * 1000;
 
-    // Ping the server to keep `last_activity_at` fresh every 5 minutes
+    // Ping the server at most once per 10 minutes across open tabs, only when visible & active
     const pingInterval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastActivityAt >= PING_INTERVAL_MS) return;
+
+      try {
+        const lastServerPing = Number(localStorage.getItem("cindyrella_last_server_ping") || "0");
+        if (now - lastServerPing < PING_INTERVAL_MS - 15_000) return;
+        localStorage.setItem("cindyrella_last_server_ping", String(now));
+      } catch {
+        // Ignore storage access errors
+      }
+
       pingActivity().catch(console.error);
-    }, 5 * 60 * 1000);
+    }, PING_INTERVAL_MS);
 
     const resetTimer = () => {
       clearTimeout(timeoutId);
@@ -173,6 +187,7 @@ export function AdminShell({
     let isThrottled = false;
     const handleActivity = () => {
       if (!isThrottled) {
+        lastActivityAt = Date.now();
         resetTimer();
         isThrottled = true;
         setTimeout(() => { isThrottled = false; }, 1000);

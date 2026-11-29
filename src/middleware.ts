@@ -69,30 +69,25 @@ export async function middleware(request: NextRequest) {
       }
 
       if (requiredPermission) {
-        // Check if user is super_admin or admin
-        const { data: staff } = await supabase
-          .from("staff")
-          .select("roles(name)")
-          .eq("id", user.id)
-          .maybeSingle();
+        // Fetch staff role and permission check in parallel to cut middleware latency & Active CPU time
+        const [{ data: staff }, { data: hasPerm }] = await Promise.all([
+          supabase
+            .from("staff")
+            .select("roles(name)")
+            .eq("id", user.id)
+            .maybeSingle(),
+          supabase.rpc("has_permission", {
+            p_user_id: user.id,
+            p_permission_key: requiredPermission,
+          }),
+        ]);
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const rolesObj = staff?.roles as any;
         const roleName = Array.isArray(rolesObj) ? rolesObj[0]?.name : rolesObj?.name;
 
-        if (roleName !== "super_admin") {
-          const { data: hasPerm } = await supabase.rpc("has_permission", {
-            p_user_id: user.id,
-            p_permission_key: requiredPermission,
-          });
-
-          if (!hasPerm) {
-            if (roleName === "admin") {
-              // Fallback allowance for admin while migrations are run
-            } else {
-              return NextResponse.redirect(new URL("/admin/unauthorized", request.url));
-            }
-          }
+        if (roleName !== "super_admin" && !hasPerm && roleName !== "admin") {
+          return NextResponse.redirect(new URL("/admin/unauthorized", request.url));
         }
       }
     }

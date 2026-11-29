@@ -68,10 +68,15 @@ export function FinancialStatementsClient({
 
   const [isPending, startTransition] = useTransition();
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSyncEpochRef = useRef<number>(Date.now());
 
   // Silent background refresh for realtime updates without UI layout shifts
   const refreshFinancialsSilent = useCallback(
     async (toastMessage?: string) => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      lastSyncEpochRef.current = Date.now();
       setIsRealtimeRefreshing(true);
       try {
         const res = await getFinancialStatementsAction({
@@ -85,6 +90,7 @@ export function FinancialStatementsClient({
           setIncome(res.data.incomeStatement);
           setBalanceSheet(res.data.balanceSheet);
           setLastSyncTime(new Date());
+          lastSyncEpochRef.current = Date.now();
           setSyncCount((prev) => prev + 1);
 
           if (toastMessage) {
@@ -108,10 +114,11 @@ export function FinancialStatementsClient({
   const triggerRealtimeUpdate = useCallback(
     (reason: string) => {
       if (!isAutoSyncEnabled) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = setTimeout(() => {
         refreshFinancialsSilent(`Live Sync: ${reason}`);
-      }, 700);
+      }, 1500);
     },
     [isAutoSyncEnabled, refreshFinancialsSilent]
   );
@@ -176,19 +183,21 @@ export function FinancialStatementsClient({
     };
     window.addEventListener("storage", handleStorageEvent);
 
-    // 4. Window focus / visibility change sync
+    // 4. Window focus / visibility change sync (throttled to prevent duplicate bursts)
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && Date.now() - lastSyncEpochRef.current >= 60_000) {
         refreshFinancialsSilent();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("focus", handleVisibilityChange);
 
-    // 5. Periodic background heartbeat sync every 20 seconds
+    // 5. Fallback background sync every 5 minutes (only when tab is visible & stale)
     const interval = setInterval(() => {
-      refreshFinancialsSilent();
-    }, 20000);
+      if (document.visibilityState === "visible" && Date.now() - lastSyncEpochRef.current >= 240_000) {
+        refreshFinancialsSilent();
+      }
+    }, 5 * 60 * 1000);
 
     return () => {
       supabase.removeChannel(channel);
