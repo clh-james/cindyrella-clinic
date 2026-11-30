@@ -7,10 +7,11 @@ const peso = (n: number) => `₱${n.toLocaleString("en-PH")}`;
 
 export function ServiceCard({ service }: { service: Treatment }) {
   const imageAlt = `${service.name} IV drip treatment`;
+  const isOpenPrice = Number(service.session_price || 0) <= 0;
   
   return (
     <Link
-      href="/booking"
+      href={isOpenPrice ? "/contact" : "/booking"}
       className="group h-full flex flex-col rounded-2xl bg-[#18120F] shadow-lg transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] overflow-hidden"
     >
       {/* Image Area */}
@@ -48,7 +49,7 @@ export function ServiceCard({ service }: { service: Treatment }) {
           
           <div className="flex items-baseline gap-1">
             <span className="text-2xl font-bold text-[#d4af82]">
-              {peso(service.session_price)}
+              {isOpenPrice ? "Upon Consultation" : peso(service.session_price)}
             </span>
           </div>
 
@@ -64,7 +65,7 @@ export function ServiceCard({ service }: { service: Treatment }) {
         
         <div className="mt-5">
           <div className="w-full rounded-full bg-royal px-4 py-2.5 text-center text-sm font-medium text-white transition-colors group-hover:bg-royal-deep">
-            Book Now
+            {isOpenPrice ? "In-Clinic Inquiry" : "Book Now"}
           </div>
         </div>
       </div>

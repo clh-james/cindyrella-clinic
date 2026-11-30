@@ -142,18 +142,23 @@ export function BookingWizard({
   const treatment = treatments.find((t) => t.id === treatmentId);
   const branch = branches.find((b) => b.id === branchId);
 
+  const bookableTreatments = useMemo(
+    () => treatments.filter((t) => Number(t.session_price || 0) > 0),
+    [treatments]
+  );
+
   // Derive categories using preferred order
   const categories = useMemo(() => {
-    const activeCats = new Set(treatments.map((t) => t.category).filter(Boolean) as string[]);
+    const activeCats = new Set(bookableTreatments.map((t) => t.category).filter(Boolean) as string[]);
     const sortedCats = PREFERRED_CATEGORY_ORDER.filter(c => activeCats.has(c));
     const otherCats = Array.from(activeCats).filter(c => !PREFERRED_CATEGORY_ORDER.includes(c));
     return [...sortedCats, ...otherCats];
-  }, [treatments]);
+  }, [bookableTreatments]);
 
   const activeCategory = selectedCategory || categories[0] || "";
 
   const filteredTreatments = useMemo(() => {
-    let result = treatments;
+    let result = bookableTreatments;
     
     if (activeCategory) {
       result = result.filter(t => t.category === activeCategory);
@@ -178,7 +183,7 @@ export function BookingWizard({
       }
       return 0; // retain original sort_order within same category
     });
-  }, [treatments, activeCategory, searchQuery]);
+  }, [bookableTreatments, activeCategory, searchQuery]);
 
   const calculateDiscountedPrice = () => {
     if (!treatment) return 0;

@@ -35,6 +35,7 @@ async function loadData(): Promise<{
           .from("treatments")
           .select("*")
           .eq("is_active", true)
+          .gt("session_price", 0)
           .order("sort_order"),
         supabase.from("branches").select("*").eq("is_active", true).order("name"),
       ]);

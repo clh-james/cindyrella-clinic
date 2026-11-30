@@ -326,7 +326,9 @@ export function ServicesClient({
               <div className="grid grid-cols-2 gap-3 border-t border-line border-dashed pt-3 mt-1 text-xs">
                 <div>
                   <p className="text-[10px] text-ink-soft uppercase tracking-wider font-semibold mb-0.5">Session Price</p>
-                  <p className="font-mono font-bold text-royal text-sm">{peso(t.session_price)}</p>
+                  <p className="font-mono font-bold text-royal text-sm">
+                    {t.session_price > 0 ? peso(t.session_price) : <span className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 text-xs">Open Price</span>}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[10px] text-ink-soft uppercase tracking-wider font-semibold mb-0.5">Commission</p>
@@ -443,7 +445,7 @@ export function ServicesClient({
                   </td>
 
                   <td className="px-3 py-3 font-mono font-bold text-royal text-xs">
-                    {peso(t.session_price)}
+                    {t.session_price > 0 ? peso(t.session_price) : <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 text-[11px]">Open Price</span>}
                   </td>
 
                   {/* Commission */}
@@ -766,12 +768,16 @@ export function ServicesClient({
                   <input
                     required
                     type="number"
+                    min="0"
                     step="0.01"
                     name="session_price"
                     defaultValue={editingTreatment?.session_price}
                     className="w-full px-3 py-2 border border-line rounded-xl focus:outline-hidden focus:border-royal text-xs font-mono font-semibold text-ink"
-                    placeholder="0.00"
+                    placeholder="0 for Open Price"
                   />
+                  <p className="text-[10px] text-ink-soft mt-1">
+                    Set to 0 for open-price packages (cashier enters amount at POS).
+                  </p>
                 </div>
 
                 <div>

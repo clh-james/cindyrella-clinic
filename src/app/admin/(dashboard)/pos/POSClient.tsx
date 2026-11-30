@@ -37,7 +37,7 @@ export function POSClient({
   cashierName?: string;
 }) {
   const [mode, setMode] = useState<"walkin" | "retail">("walkin");
-  const [cart, setCart] = useState<{ id: string; name: string; price: number; quantity: number; maxStock?: number }[]>([]);
+  const [cart, setCart] = useState<{ id: string; name: string; price: number; quantity: number; maxStock?: number; isVariablePrice?: boolean }[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "maya" | "bank_transfer">("cash");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -333,7 +333,8 @@ export function POSClient({
       : 0;
   const total = Math.max(0, Math.round(subtotal - discountAmount));
 
-  const addToCart = (item: { id: string; name: string; price: number; maxStock?: number; handled_by?: string | null }) => {
+  const addToCart = (item: { id: string; name: string; price: number; maxStock?: number; handled_by?: string | null; isVariablePrice?: boolean }) => {
+    setError(null);
     if (mode === "walkin") {
       // Auto-suggest treatment default handler if user hasn't selected a therapist yet
       if (!handledBy && item.handled_by) {
@@ -362,11 +363,17 @@ export function POSClient({
     });
   };
 
+  const updateItemPrice = (id: string, newPrice: number) => {
+    const safePrice = Number.isFinite(newPrice) && newPrice >= 0 ? Math.round(newPrice) : 0;
+    setError(null);
+    setCart(prev => prev.map(item => (item.id === id ? { ...item, price: safePrice } : item)));
+  };
+
   const updateQuantity = (id: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (item.id === id) {
         const newQty = item.quantity + delta;
-        if (newQty <= 0) return null as unknown as { id: string; name: string; price: number; quantity: number; maxStock?: number };
+        if (newQty <= 0) return null as unknown as { id: string; name: string; price: number; quantity: number; maxStock?: number; isVariablePrice?: boolean };
         if (item.maxStock && newQty > item.maxStock) return item;
         return { ...item, quantity: newQty };
       }
@@ -380,6 +387,11 @@ export function POSClient({
 
   const handleOpenPayment = () => {
     if (cart.length === 0) return;
+    const unpricedItem = cart.find(i => !i.price || i.price <= 0);
+    if (unpricedItem) {
+      setError(`Please enter a price greater than ₱0 for "${unpricedItem.name}".`);
+      return;
+    }
     if (mode === "walkin" && (!customerName || !customerPhone || !selectedBranch)) {
       setError("Please fill in customer details and branch for walk-in.");
       return;
@@ -1062,10 +1074,12 @@ export function POSClient({
           <div className="flex-1 overflow-y-auto px-3 sm:px-6 pb-28 lg:pb-6 min-h-0">
             <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-4">
               
-              {mode === "walkin" && filteredTreatments.map(t => (
+              {mode === "walkin" && filteredTreatments.map(t => {
+                const isOpenPrice = Number(t.session_price || 0) <= 0;
+                return (
                 <button 
                   key={t.id} 
-                  onClick={() => addToCart({ id: t.id, name: t.name, price: t.session_price, handled_by: t.handled_by })}
+                  onClick={() => addToCart({ id: t.id, name: t.name, price: t.session_price, handled_by: t.handled_by, isVariablePrice: isOpenPrice })}
                   className="group flex flex-col bg-white border border-line rounded-xl sm:rounded-2xl overflow-hidden hover:border-royal hover:shadow-lg transition-all text-left relative"
                 >
                   <div className="h-20 sm:h-28 bg-gradient-to-br from-pale to-white flex items-center justify-center relative overflow-hidden">
@@ -1074,19 +1088,30 @@ export function POSClient({
                     ) : (
                       <BriefcaseMedical className="text-royal/20 group-hover:text-royal/40 transition-colors" size={32} />
                     )}
+                    {isOpenPrice && (
+                      <span className="absolute top-1.5 right-1.5 bg-amber-100 text-amber-800 border border-amber-200 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-full shadow-2xs">
+                        Cashier Input
+                      </span>
+                    )}
                   </div>
                   <div className="p-3 sm:p-4 flex flex-col flex-1">
                     <span className="text-[10px] sm:text-xs font-semibold text-royal mb-0.5 sm:mb-1 uppercase tracking-wider line-clamp-1">{t.category}</span>
                     <span className="font-semibold text-ink text-xs sm:text-base line-clamp-2 leading-snug">{t.name}</span>
                     <div className="mt-auto pt-2 sm:pt-3 flex items-center justify-between">
-                      <span className="font-mono font-bold text-ink text-xs sm:text-base">₱{t.session_price.toLocaleString()}</span>
+                      {isOpenPrice ? (
+                        <span className="text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          Open Price
+                        </span>
+                      ) : (
+                        <span className="font-mono font-bold text-ink text-xs sm:text-base">₱{t.session_price.toLocaleString()}</span>
+                      )}
                       <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-pale flex items-center justify-center text-royal group-hover:bg-royal group-hover:text-white transition-colors">
                         <Plus size={14} />
                       </span>
                     </div>
                   </div>
                 </button>
-              ))}
+              );})}
 
               {mode === "retail" && filteredInventory.map(i => {
                 const isOutOfStock = i.current_stock <= 0;
@@ -1440,13 +1465,47 @@ export function POSClient({
               <ul className="space-y-2 sm:space-y-3 pb-4">
                 {cart.map(item => (
                   <li key={item.id} className="bg-white border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col gap-2 sm:gap-3 group relative overflow-hidden">
-                    <div className="flex justify-between items-start">
-                      <div className="pr-3 sm:pr-4">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="pr-2 flex-1 min-w-0">
                         <p className="font-medium text-sm sm:text-base text-ink line-clamp-2 leading-snug">{item.name}</p>
-                        <p className="text-[10px] sm:text-xs text-ink-soft mt-1 font-mono">₱{item.price.toLocaleString()} each</p>
+                        {!item.isVariablePrice && (
+                          <p className="text-[10px] sm:text-xs text-ink-soft mt-1 font-mono">₱{item.price.toLocaleString()} each</p>
+                        )}
                       </div>
                       <span className="font-mono font-bold text-sm sm:text-base text-ink whitespace-nowrap">₱{(item.price * item.quantity).toLocaleString()}</span>
                     </div>
+
+                    {item.isVariablePrice && (
+                      <div className={`rounded-xl p-2.5 border transition-colors ${
+                        item.price <= 0
+                          ? "bg-amber-50/70 border-amber-300"
+                          : "bg-pale/50 border-line"
+                      }`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">
+                            Custom Price (₱) *
+                          </label>
+                          {item.price <= 0 && (
+                            <span className="text-[10px] font-semibold text-amber-700">
+                              Enter amount
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative flex items-center">
+                          <span className="absolute left-3 font-mono font-bold text-ink-soft text-sm pointer-events-none">₱</span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            autoFocus={item.price <= 0}
+                            value={item.price > 0 ? item.price : ""}
+                            onChange={(e) => updateItemPrice(item.id, e.target.value === "" ? 0 : Number(e.target.value))}
+                            placeholder="Ilagay ang presyo..."
+                            className="w-full pl-7 pr-3 py-1.5 bg-white border border-line rounded-lg font-mono font-bold text-sm text-ink outline-none focus:border-royal focus:ring-2 focus:ring-royal/20"
+                          />
+                        </div>
+                      </div>
+                    )}
                     
                     <div className="flex items-center justify-between mt-1">
                       {/* Quantity Control */}

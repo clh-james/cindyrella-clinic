@@ -108,6 +108,10 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
     return { ok: false, error: "The selected treatment is unavailable. Please select another service." };
   }
 
+  if (Number(treatment.session_price || 0) <= 0) {
+    return { ok: false, error: "This package requires an in-clinic consultation/quote and cannot be booked directly online." };
+  }
+
   // Authoritative price calculation (protects against parameter tampering)
   let authoritativeAmountDue = Number(treatment.session_price || 0);
 
