@@ -277,27 +277,131 @@ export async function getCompleteClientFile(
       shift_id: s.shift_id,
     }));
 
-    // 6. Fetch Appointments for this Customer
-    const { data: rawAppointments } = await supabase
+    // 6. Fetch Appointments for this Customer (including attending staff/handler)
+    let rawAppointments: any[] | null = null;
+    const apptWithHandlerRes = await supabase
       .from("appointments")
-      .select("id, reference_number, appointment_date, appointment_time, payment_status, payment_method, amount_due, status, notes, created_at, treatments(name), branches(name)")
+      .select("id, reference_number, appointment_date, appointment_time, payment_status, payment_method, amount_due, status, notes, created_at, handled_by, treatments(name), branches(name), staff:handled_by(id, full_name)")
       .eq("customer_id", customerId)
       .order("appointment_date", { ascending: false });
 
-    const appointments: ClientAppointmentItem[] = (rawAppointments || []).map((a: any) => ({
-      id: a.id,
-      reference_number: a.reference_number,
-      appointment_date: a.appointment_date,
-      appointment_time: a.appointment_time,
-      treatment_name: a.treatments?.name || "Clinic Treatment",
-      branch_name: a.branches?.name || "Main Clinic",
-      status: a.status,
-      payment_method: a.payment_method,
-      payment_status: a.payment_status,
-      amount_due: roundCurrency(Number(a.amount_due)),
-      notes: a.notes,
-      created_at: a.created_at,
-    }));
+    if (apptWithHandlerRes.error && apptWithHandlerRes.error.code === "42703") {
+      const fallbackRes = await supabase
+        .from("appointments")
+        .select("id, reference_number, appointment_date, appointment_time, payment_status, payment_method, amount_due, status, notes, created_at, treatments(name), branches(name)")
+        .eq("customer_id", customerId)
+        .order("appointment_date", { ascending: false });
+      rawAppointments = fallbackRes.data;
+    } else {
+      rawAppointments = apptWithHandlerRes.data;
+    }
+
+    // Fetch staff lookup to resolve [HandledBy:] / [Handlers:] tags stored in notes
+    const { data: staffRows } = await supabase.from("staff").select("id, full_name");
+    const staffNameMap = new Map<string, string>(
+      (staffRows || []).map((s: any) => [s.id, s.full_name])
+    );
+
+    const resolveAppointmentDetails = (a: any) => {
+      let treatmentName = a.treatments?.name || "Clinic Treatment";
+      let itemHandlerName: string | null = null;
+
+      if (a.notes) {
+        const trimmed = String(a.notes).trim();
+        if (trimmed.startsWith("[")) {
+          const firstLine = trimmed.split("\n")[0]?.trim() || "";
+          try {
+            const parsed = JSON.parse(firstLine);
+            if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.name) {
+              treatmentName = parsed
+                .map((it: any) => (Number(it.quantity) > 1 ? `${it.name} (x${it.quantity})` : it.name))
+                .join(", ");
+              const itemHandlerIds = Array.from(
+                new Set(parsed.map((it: any) => it.handled_by).filter((id: any) => typeof id === "string" && id))
+              ) as string[];
+              if (itemHandlerIds.length > 0) {
+                const resolved = itemHandlerIds.map((id) => staffNameMap.get(id)).filter(Boolean);
+                if (resolved.length > 0) itemHandlerName = resolved.join(", ");
+              }
+            }
+          } catch {
+            // Keep default treatment name
+          }
+        }
+      }
+
+      // Resolve handlers: [Handlers:[...]] -> staff:handled_by -> [HandledBy:id] -> item-level handled_by
+      let therapistName: string | null = null;
+      if (a.notes) {
+        const handlersMatch = String(a.notes).match(/\[Handlers:([^\]]+)\]/i);
+        if (handlersMatch) {
+          try {
+            const parsedHandlers = JSON.parse(handlersMatch[1]) as Array<{
+              staffId?: string;
+              role?: string;
+            }>;
+            if (Array.isArray(parsedHandlers) && parsedHandlers.length > 0) {
+              const names = parsedHandlers
+                .map((h) => {
+                  const n = h.staffId ? staffNameMap.get(h.staffId) : null;
+                  if (!n) return null;
+                  if (parsedHandlers.length > 1) {
+                    return `${n} (${h.role === "primary" ? "Lead" : "Asst"})`;
+                  }
+                  return n;
+                })
+                .filter((n): n is string => Boolean(n));
+              if (names.length > 0) {
+                therapistName = names.join(", ");
+              }
+            }
+          } catch {
+            // Fall through to single-handler resolution
+          }
+        }
+      }
+
+      if (!therapistName) {
+        const joinedStaff = Array.isArray(a.staff) ? a.staff[0] : a.staff;
+        if (joinedStaff?.full_name) {
+          therapistName = joinedStaff.full_name;
+        } else if (a.handled_by && staffNameMap.has(a.handled_by)) {
+          therapistName = staffNameMap.get(a.handled_by) || null;
+        }
+      }
+
+      if (!therapistName && a.notes) {
+        const singleMatch = String(a.notes).match(/\[HandledBy:([a-f0-9-]+)\]/i);
+        if (singleMatch && staffNameMap.has(singleMatch[1])) {
+          therapistName = staffNameMap.get(singleMatch[1]) || null;
+        }
+      }
+
+      if (!therapistName && itemHandlerName) {
+        therapistName = itemHandlerName;
+      }
+
+      return { treatmentName, therapistName };
+    };
+
+    const appointments: ClientAppointmentItem[] = (rawAppointments || []).map((a: any) => {
+      const { treatmentName, therapistName } = resolveAppointmentDetails(a);
+      return {
+        id: a.id,
+        reference_number: a.reference_number,
+        appointment_date: a.appointment_date,
+        appointment_time: a.appointment_time,
+        treatment_name: treatmentName,
+        branch_name: a.branches?.name || "Main Clinic",
+        therapist_name: therapistName,
+        status: a.status,
+        payment_method: a.payment_method,
+        payment_status: a.payment_status,
+        amount_due: roundCurrency(Number(a.amount_due)),
+        notes: a.notes,
+        created_at: a.created_at,
+      };
+    });
 
     // 7. Fetch Customer Packages & Memberships
     const { data: rawPackages } = await supabase

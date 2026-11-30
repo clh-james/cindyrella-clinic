@@ -492,6 +492,16 @@ export function ClientHistoryModal({
                     <span className="text-slate-900">{client.address || "None"}</span>
                     <span className="text-slate-500 font-medium">Assigned Branch:</span>
                     <span className="text-slate-900">{client.branch_name || "Main Clinic"}</span>
+                    <span className="text-slate-500 font-medium">Handled By (Staff):</span>
+                    <span className="text-slate-900 font-semibold">
+                      {Array.from(
+                        new Set(
+                          clientFile.appointments
+                            .map((a) => a.therapist_name)
+                            .filter((n): n is string => Boolean(n))
+                        )
+                      ).join(", ") || "Unassigned"}
+                    </span>
                     <span className="text-slate-500 font-medium">Loyalty Balance:</span>
                     <span className="text-amber-700 font-bold">{client.loyalty_points || 0} Points</span>
                   </div>
@@ -804,9 +814,17 @@ export function ClientHistoryModal({
                           {a.reference_number}
                         </span>
                       </div>
-                      <p className="text-slate-500 mt-1">
-                        {a.appointment_date} at {a.appointment_time} • {a.branch_name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-slate-500 mt-1">
+                        <span>{a.appointment_date} at {a.appointment_time} • {a.branch_name}</span>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold text-[11px] ${
+                          a.therapist_name
+                            ? "bg-purple-50 text-purple-700 border-purple-200"
+                            : "bg-slate-50 text-slate-500 border-slate-200"
+                        }`}>
+                          <Stethoscope size={11} />
+                          {a.therapist_name ? `Handled by: ${a.therapist_name}` : "Staff: Unassigned"}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-4">

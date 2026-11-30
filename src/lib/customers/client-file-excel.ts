@@ -189,6 +189,7 @@ export function generateClientFileExcel(fileData: CompleteClientFile): Blob {
           Date: a.appointment_date,
           Time: a.appointment_time,
           Treatment: a.treatment_name,
+          "Handled By": a.therapist_name || "Unassigned",
           Branch: a.branch_name,
           "Amount Due (₱)": a.amount_due,
           "Payment Method": (a.payment_method || "N/A").toUpperCase(),

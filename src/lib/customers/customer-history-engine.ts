@@ -534,7 +534,7 @@ export function buildClientActivityTimeline(params: {
           : appt.status === "cancelled"
           ? `Appointment Cancelled: ${appt.treatment_name}`
           : `Treatment Booking: ${appt.treatment_name}`,
-      description: `Appointment ${appt.reference_number} at ${appt.branch_name} (${appt.status})${appt.cancellation_reason ? ` — Reason: ${appt.cancellation_reason}` : ""}`,
+      description: `Appointment ${appt.reference_number} at ${appt.branch_name} (${appt.status})${appt.therapist_name ? ` • Handled by: ${appt.therapist_name}` : ""}${appt.cancellation_reason ? ` — Reason: ${appt.cancellation_reason}` : ""}`,
       reference_number: appt.reference_number,
       branch_name: appt.branch_name,
       status: appt.status,

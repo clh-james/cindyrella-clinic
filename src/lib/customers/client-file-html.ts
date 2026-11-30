@@ -566,6 +566,7 @@ export function generateClientFilePrintableHTML(fileData: CompleteClientFile): s
         <th>Date</th>
         <th>Time</th>
         <th>Treatment / Service</th>
+        <th>Handled By</th>
         <th>Branch</th>
         <th style="text-align: right;">Amount Due</th>
         <th>Payment Status</th>
@@ -581,6 +582,7 @@ export function generateClientFilePrintableHTML(fileData: CompleteClientFile): s
           <td>${a.appointment_date}</td>
           <td>${a.appointment_time}</td>
           <td>${a.treatment_name}</td>
+          <td>${a.therapist_name || "Unassigned"}</td>
           <td>${a.branch_name}</td>
           <td style="text-align: right;">${formatPHP(a.amount_due)}</td>
           <td><span class="status-badge status-${a.payment_status || 'unpaid'}">${(a.payment_status || "UNPAID").toUpperCase()}</span></td>
