@@ -246,135 +246,40 @@ export async function saveBulkServiceQuotas(
 }
 
 export async function autoComputeAllCommissions() {
-  const staff = await requireStaff();
+  await requireStaff();
   const supabase = createAdminClient();
 
   try {
-    // 1. Fetch service quotas
-    const { data: quotasRow } = await supabase
-      .from("payroll_settings")
-      .select("value")
-      .eq("key", "service_quotas")
-      .maybeSingle();
+    // Clean up any stale commission records tied strictly to medication sets
+    await supabase
+      .from("commission_records")
+      .delete()
+      .ilike("item_name", "%medication%")
+      .eq("source_type", "appointment");
 
-    const quotasMap = (quotasRow?.value || {}) as Record<string, {
-      handled_by?: string | null;
-      commission_rate?: number;
-      commission_type?: "percentage" | "fixed";
-      quota_target?: number;
-      rates_by_classification?: Record<string, number>;
-    }>;
-
-    // 2. Fetch completed appointments
     const { data: appointments, error: apptErr } = await supabase
       .from("appointments")
-      .select("id, reference_number, treatment_id, branch_id, amount_due, appointment_date, status, notes, client_classification, treatments(name, session_price)")
+      .select("id")
       .eq("status", "completed");
 
     if (apptErr) throw apptErr;
 
-    // 3. Fetch active staff
-    const { data: staffList } = await supabase
-      .from("staff")
-      .select("id, full_name")
-      .eq("is_active", true);
-
-    const staffMap: Record<string, string> = {};
-    (staffList || []).forEach(s => { staffMap[s.id] = s.full_name; });
-
+    const { autoCreditAppointmentCommission } = await import("@/app/admin/actions");
     let createdCount = 0;
-    let totalCredited = 0;
 
     for (const appt of appointments || []) {
-      const treatmentConfig = quotasMap[appt.treatment_id] || {};
-      
-      // Determine handler
-      let handlerId = treatmentConfig.handled_by || null;
-      if (appt.notes) {
-        const match = appt.notes.match(/\[HandledBy:([a-f0-9-]+)\]/i);
-        if (match) handlerId = match[1];
-      }
-
-      if (!handlerId) continue;
-
-      const treatment = appt.treatments as unknown as { name: string; session_price: number } | null;
-      const itemName = treatment?.name || "Clinic Service";
-      const baseAmount = Number(appt.amount_due || treatment?.session_price || 0);
-
-      // Determine client classification: walk-in, booked, or boosting_from_main
-      let clientClass = (appt as unknown as { client_classification?: string }).client_classification;
-      if (!clientClass && appt.notes) {
-        const classMatch = appt.notes.match(/\[Classification:([^\]]+)\]/i);
-        if (classMatch) clientClass = classMatch[1];
-      }
-      const isBoostingMain =
-        clientClass === "boosting_from_main" ||
-        clientClass === "boosting from main" ||
-        clientClass?.toLowerCase().includes("boosting");
-
-      let commRate = Number(treatmentConfig.commission_rate ?? 10);
-      const isPercentage = (treatmentConfig.commission_type || "percentage") === "percentage";
-      const lowerName = itemName.toLowerCase();
-
-      const ratesByClass = treatmentConfig.rates_by_classification;
-      if (ratesByClass) {
-        if (isBoostingMain && ratesByClass["boosting_from_main"] !== undefined) {
-          commRate = Number(ratesByClass["boosting_from_main"]);
-        } else if (ratesByClass["walk-in"] !== undefined) {
-          commRate = Number(ratesByClass["walk-in"]);
-        }
-      } else if (lowerName.includes("penile")) {
-        commRate = isBoostingMain ? 15.6 : 32.5;
-      }
-
-      const commAmount = isPercentage
-        ? Math.round(baseAmount * (commRate / 100) * 100) / 100
-        : Math.round(commRate * 100) / 100;
-
-      if (commAmount <= 0) continue;
-
-      // Check if commission already recorded for this appointment
-      const { data: existingComm } = await supabase
-        .from("commission_records")
-        .select("id")
-        .eq("source_id", appt.id)
-        .eq("source_type", "appointment")
-        .maybeSingle();
-
-      const staffName = staffMap[handlerId] || "Therapist";
-      const classLabel = isBoostingMain ? "Boosting Main" : (clientClass || "Standard");
-
-      const commPayload = {
-        employee_id: handlerId,
-        branch_id: appt.branch_id || null,
-        source_type: "appointment",
-        source_id: appt.id,
-        reference_number: appt.reference_number,
-        item_name: itemName,
-        base_amount: baseAmount,
-        commission_rate: commRate,
-        is_percentage: isPercentage,
-        commission_amount: commAmount,
-        split_ratio: 1.0,
-        date_earned: appt.appointment_date || new Date().toISOString().slice(0, 10),
-        status: "approved",
-        notes: `Auto-computed for ${staffName} (Handled: ${itemName} @ ${commRate}% [${classLabel}])`,
-      };
-
-      if (existingComm) {
-        await supabase
-          .from("commission_records")
-          .update(commPayload)
-          .eq("id", existingComm.id);
-      } else {
-        await supabase
-          .from("commission_records")
-          .insert(commPayload);
-      }
-
+      await autoCreditAppointmentCommission(appt.id);
       createdCount++;
-      totalCredited += commAmount;
     }
+
+    const { data: sumRows } = await supabase
+      .from("commission_records")
+      .select("commission_amount")
+      .eq("status", "approved");
+
+    const totalCredited = Math.round(
+      (sumRows || []).reduce((acc, r) => acc + Number(r.commission_amount || 0), 0) * 100
+    ) / 100;
 
     revalidatePath("/admin/payroll");
     revalidatePath("/admin/services");

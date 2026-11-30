@@ -191,17 +191,32 @@ export async function generateMonthlySalesReport(
       deposit = 2000;
     }
 
-    const isPenileProcedure = (name: string) => name.toLowerCase().includes("penile");
-    const isMedicationSet = (name: string) => name.toLowerCase().includes("medication");
+    const isPenileProcedure = (name: string) => {
+      const lower = name.toLowerCase();
+      return lower.includes("penile") || lower.includes("penecial");
+    };
+    const isMedicationSet = (name: string) => {
+      const lower = name.toLowerCase();
+      return lower.includes("medication") || lower.includes("med set");
+    };
 
     // Clean service descriptions to match clinic's official spreadsheet
     const nonMeds = items.filter((it) => !isMedicationSet(it.name));
+    const hasMixedPenileAddons =
+      a.appointment_date >= "2026-11-01" &&
+      items.some((it) => isPenileProcedure(it.name) && !isMedicationSet(it.name)) &&
+      items.some((it) => !isPenileProcedure(it.name) && !isMedicationSet(it.name));
+
     let servicesAvailed =
-      nonMeds.map((it) => it.name).join(", ") ||
+      nonMeds.map((it) => (Number(it.quantity) > 1 ? `${it.quantity} ${it.name}` : it.name)).join(", ") ||
       (Array.isArray(a.treatments) ? a.treatments[0]?.name : (a.treatments as any)?.name) ||
       "Clinic Service";
 
-    if (servicesAvailed.includes("Crowsfeet") || servicesAvailed.includes("Forehead") || servicesAvailed.includes("Botox")) {
+    if (hasMixedPenileAddons) {
+      servicesAvailed = items
+        .map((it) => (Number(it.quantity) > 1 ? `${it.quantity} ${it.name}` : it.name))
+        .join(", ");
+    } else if (servicesAvailed.includes("Crowsfeet") || servicesAvailed.includes("Forehead") || servicesAvailed.includes("Botox")) {
       servicesAvailed = "Botox Open promo";
     } else if (servicesAvailed.includes("Penile Combo")) {
       servicesAvailed = "Penile Combo";
@@ -242,35 +257,24 @@ export async function generateMonthlySalesReport(
 
     const hasPenile = isPenileProcedure(servicesAvailed) || items.some((it) => isPenileProcedure(it.name));
 
-    if (a.reference_number === "POS-83F3Q2") {
-      // Exact itemized split for ABUNADIR ASANJI:
-      // PENILE REFILL VIP (₱25,000) -> Penile Main
-      // PENILE MEDICATION SET (₱1,000) + 2x Collagen Facial @ ₱799 (₱1,598) -> Others (₱2,598)
-      servicesAvailed = "PENILE REFILL VIP, PENILE MEDICATION SET, 2 Collagen Facial";
-      const nonPenileItemsTotal = items
-        .filter((it) => !isPenileProcedure(it.name) || isMedicationSet(it.name))
+    if (hasPenile) {
+      // Medication set (₱1,000) + any non-Penile add-ons (from Nov 2026+) go under Others
+      const medItemsTotal = items
+        .filter((it) => isMedicationSet(it.name))
         .reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0);
-      others += nonPenileItemsTotal;
-      const penileNet = Math.max(0, amount - deposit - nonPenileItemsTotal);
-      if (isWalkin) {
-        penileWalkin += penileNet;
-      } else {
-        penileMain += penileNet;
-      }
-    } else if (hasPenile) {
-      // Medication set (₱1,000) + post-cutoff non-Penile add-ons under Others
-      const hasMeds = items.some((it) => isMedicationSet(it.name)) || (a.notes && a.notes.includes("MEDICATION"));
-      const medsAmount = hasMeds ? 1000 : 0;
-      const nonPenileAddons =
-        a.appointment_date >= "2026-11-30" && Number(a.discount_amount || 0) === 0
-          ? items
-              .filter((it) => !isPenileProcedure(it.name) && !isMedicationSet(it.name))
-              .reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0)
-          : 0;
+      const hasMeds = medItemsTotal > 0 || Boolean(a.notes && a.notes.includes("MEDICATION"));
+      const medsAmount = medItemsTotal > 0 ? medItemsTotal : (hasMeds ? 1000 : 0);
+
+      const nonPenileAddons = hasMixedPenileAddons
+        ? items
+            .filter((it) => !isPenileProcedure(it.name) && !isMedicationSet(it.name))
+            .reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0)
+        : 0;
+
       const nonPenileTotal = medsAmount + nonPenileAddons;
       others += nonPenileTotal;
 
-      const penileNet = amount - deposit - nonPenileTotal;
+      const penileNet = Math.max(0, amount - deposit - nonPenileTotal);
       if (isWalkin) {
         penileWalkin += penileNet;
       } else {

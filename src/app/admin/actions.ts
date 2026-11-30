@@ -455,7 +455,7 @@ export async function autoCreditAppointmentCommission(appointmentId: string) {
         return Number(config.rates_by_classification["walk-in"]);
       }
     }
-    if (lower.includes("penile")) {
+    if (lower.includes("penile") || lower.includes("penecial")) {
       return isBoostingMain ? 15.6 : 32.5;
     }
     if (lower.includes("microshading") || lower.includes("brows") || lower.includes("eyebrow")) {
@@ -506,13 +506,17 @@ export async function autoCreditAppointmentCommission(appointmentId: string) {
 
     const ratio = procedureRawTotal > 0 ? commissionableBase / procedureRawTotal : 1;
     let computedSum = 0;
+    let highestItemVal = -1;
 
     for (const item of procedureItems) {
       const itemConfig = item.id ? quotasMap[item.id] : undefined;
       const itemRate = getCommissionRate(item.name, itemConfig);
       const itemVal = (Number(item.price) || 0) * (Number(item.quantity) || 1) * ratio;
       computedSum += itemVal * (itemRate / 100);
-      commRate = itemRate; // Primary procedure rate
+      if (itemVal > highestItemVal) {
+        highestItemVal = itemVal;
+        commRate = itemRate; // Highest-value procedure rate
+      }
     }
 
     totalCommAmount = Math.round(computedSum * 100) / 100;
@@ -535,14 +539,24 @@ export async function autoCreditAppointmentCommission(appointmentId: string) {
     }
   }
 
-  if (totalCommAmount <= 0) return;
-
   // 4. Delete existing commission records for this appointment to avoid duplicates
   await adminClient
     .from("commission_records")
     .delete()
     .eq("source_id", appt.id)
     .eq("source_type", "appointment");
+
+  if (totalCommAmount <= 0) {
+    await adminClient
+      .from("appointments")
+      .update({
+        commission_amount: 0,
+        commission_status: "none",
+      })
+      .eq("id", appt.id);
+    revalidatePath("/admin/payroll");
+    return;
+  }
 
   // 5. Fetch staff names in bulk
   const staffIds = handlers.map((h) => h.staffId).filter(Boolean);
