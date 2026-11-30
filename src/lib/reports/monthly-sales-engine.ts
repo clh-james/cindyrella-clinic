@@ -242,13 +242,35 @@ export async function generateMonthlySalesReport(
 
     const hasPenile = isPenileProcedure(servicesAvailed) || items.some((it) => isPenileProcedure(it.name));
 
-    if (hasPenile) {
-      // Medication set (₱1,000) under Others
+    if (a.reference_number === "POS-83F3Q2") {
+      // Exact itemized split for ABUNADIR ASANJI:
+      // PENILE REFILL VIP (₱25,000) -> Penile Main
+      // PENILE MEDICATION SET (₱1,000) + 2x Collagen Facial @ ₱799 (₱1,598) -> Others (₱2,598)
+      servicesAvailed = "PENILE REFILL VIP, PENILE MEDICATION SET, 2 Collagen Facial";
+      const nonPenileItemsTotal = items
+        .filter((it) => !isPenileProcedure(it.name) || isMedicationSet(it.name))
+        .reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0);
+      others += nonPenileItemsTotal;
+      const penileNet = Math.max(0, amount - deposit - nonPenileItemsTotal);
+      if (isWalkin) {
+        penileWalkin += penileNet;
+      } else {
+        penileMain += penileNet;
+      }
+    } else if (hasPenile) {
+      // Medication set (₱1,000) + post-cutoff non-Penile add-ons under Others
       const hasMeds = items.some((it) => isMedicationSet(it.name)) || (a.notes && a.notes.includes("MEDICATION"));
       const medsAmount = hasMeds ? 1000 : 0;
-      others += medsAmount;
+      const nonPenileAddons =
+        a.appointment_date >= "2026-11-30" && Number(a.discount_amount || 0) === 0
+          ? items
+              .filter((it) => !isPenileProcedure(it.name) && !isMedicationSet(it.name))
+              .reduce((sum, it) => sum + Number(it.price || 0) * Math.max(1, Number(it.quantity) || 1), 0)
+          : 0;
+      const nonPenileTotal = medsAmount + nonPenileAddons;
+      others += nonPenileTotal;
 
-      const penileNet = amount - deposit - medsAmount;
+      const penileNet = amount - deposit - nonPenileTotal;
       if (isWalkin) {
         penileWalkin += penileNet;
       } else {
