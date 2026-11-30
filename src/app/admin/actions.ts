@@ -487,17 +487,26 @@ export async function autoCreditAppointmentCommission(appointmentId: string) {
   let commissionableBase = baseAmount;
 
   if (cartItems.length > 0) {
-    // Separate medication items (0% commission) from clinical procedures
-    const medicationItems = cartItems.filter((i) => isMedicationItem(i.name));
-    const procedureItems = cartItems.filter((i) => !isMedicationItem(i.name));
+    const isMicroshadingItem = (name: string) => {
+      const lower = name.toLowerCase();
+      return lower.includes("microshading") || lower.includes("brows") || lower.includes("eyebrow");
+    };
+    const hasMicroshading = cartItems.some((i) => isMicroshadingItem(i.name));
 
-    const medTotal = medicationItems.reduce(
+    // Separate non-commissionable items (medication sets, or non-microshading add-ons when bundled with microshading)
+    const isExcludedItem = (name: string) =>
+      isMedicationItem(name) || (hasMicroshading && !isMicroshadingItem(name));
+
+    const excludedItems = cartItems.filter((i) => isExcludedItem(i.name));
+    const procedureItems = cartItems.filter((i) => !isExcludedItem(i.name));
+
+    const excludedTotal = excludedItems.reduce(
       (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
       0
     );
 
-    // Procedure base is total amount minus medication set (e.g. 71k - 1k = 70k)
-    commissionableBase = Math.max(0, baseAmount - medTotal);
+    // Procedure base is total amount minus excluded items (e.g. 71k - 1k = 70k, or 12,236 - 4,736 = 7,500)
+    commissionableBase = Math.max(0, baseAmount - excludedTotal);
 
     const procedureRawTotal = procedureItems.reduce(
       (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
