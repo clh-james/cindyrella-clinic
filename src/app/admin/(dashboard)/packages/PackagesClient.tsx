@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { 
-  PackageOpen, Sparkles, Plus, Search, Filter, Calendar, User, 
+import {
+  PackageOpen, Sparkles, Plus, Search, Filter, Calendar, User,
   CheckCircle2, Clock, AlertCircle, ArrowUpRight, Check,
-  Pencil, Trash2, AlertTriangle, Loader2 
+  Pencil, Trash2, AlertTriangle, Loader2
 } from "lucide-react";
 import { CustomerPackage, PackageTemplateItem } from "./types";
 import { RedeemSessionModal } from "./RedeemSessionModal";
@@ -221,33 +221,30 @@ export function PackagesClient({
       <div className="flex border-b border-line gap-1 sm:gap-2 overflow-x-auto scrollbar-hide -mx-1 px-1 touch-scroll">
         <button
           onClick={() => setActiveTab("client_packages")}
-          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-            activeTab === "client_packages"
-              ? "border-royal text-royal"
-              : "border-transparent text-ink-soft hover:text-ink"
-          }`}
+          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${activeTab === "client_packages"
+            ? "border-royal text-royal"
+            : "border-transparent text-ink-soft hover:text-ink"
+            }`}
         >
           <Sparkles size={15} />
           Patient Balances ({packages.length})
         </button>
         <button
           onClick={() => setActiveTab("redemptions")}
-          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-            activeTab === "redemptions"
-              ? "border-royal text-royal"
-              : "border-transparent text-ink-soft hover:text-ink"
-          }`}
+          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${activeTab === "redemptions"
+            ? "border-royal text-royal"
+            : "border-transparent text-ink-soft hover:text-ink"
+            }`}
         >
           <Clock size={15} />
           Redemption History ({redemptionLogs.length})
         </button>
         <button
           onClick={() => setActiveTab("catalog")}
-          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-            activeTab === "catalog"
-              ? "border-royal text-royal"
-              : "border-transparent text-ink-soft hover:text-ink"
-          }`}
+          className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${activeTab === "catalog"
+            ? "border-royal text-royal"
+            : "border-transparent text-ink-soft hover:text-ink"
+            }`}
         >
           <PackageOpen size={15} />
           Available Offers ({templates.length})
@@ -459,13 +456,12 @@ export function PackagesClient({
                               const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
                               return (
                                 <>
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    plan.payment_status === "FULLY PAID"
-                                      ? "bg-emerald-100 text-emerald-700"
-                                      : plan.payment_status === "PARTIALLY PAID"
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${plan.payment_status === "FULLY PAID"
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : plan.payment_status === "PARTIALLY PAID"
                                       ? "bg-amber-100 text-amber-700"
                                       : "bg-red-100 text-red-700"
-                                  }`}>
+                                    }`}>
                                     {plan.payment_status}
                                   </span>
                                   {plan.remaining_balance > 0 && (
@@ -675,7 +671,7 @@ export function PackagesClient({
         <CollectPaymentModal
           target={collectTarget}
           onClose={() => setCollectTarget(null)}
-          onSuccess={() => window.location.reload()}
+          onSuccess={() => router.refresh()}
         />
       )}
 
