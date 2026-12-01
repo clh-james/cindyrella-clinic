@@ -23,6 +23,106 @@ export interface PackagePaymentPlanMeta {
   payments: PackagePaymentRecord[];
 }
 
+function extractPaymentPlan(notes: string): PackagePaymentPlanMeta | null {
+  const marker = "[PaymentPlan:";
+  const start = notes.lastIndexOf(marker);
+  if (start < 0) return null;
+
+  const jsonStart = start + marker.length;
+  if (notes[jsonStart] !== "{") return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = jsonStart; i < notes.length; i++) {
+    const char = notes[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === '"') {
+      inString = true;
+    } else if (char === "{") {
+      depth++;
+    } else if (char === "}") {
+      depth--;
+      if (depth === 0) {
+        if (notes[i + 1] === "]") {
+          try {
+            return JSON.parse(notes.slice(jsonStart, i + 1)) as PackagePaymentPlanMeta;
+          } catch {
+            return null;
+          }
+        }
+        return null;
+      }
+    }
+  }
+
+  return null;
+}
+
+function removePaymentPlanTags(notes: string): string {
+  const marker = "[PaymentPlan:";
+  let result = notes;
+
+  while (true) {
+    const start = result.lastIndexOf(marker);
+    if (start < 0) return result.replace(/^\n+|\n+$/g, "").trim();
+
+    const jsonStart = start + marker.length;
+    if (result[jsonStart] !== "{") {
+      result = result.slice(0, start);
+      continue;
+    }
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+
+    for (let i = jsonStart; i < result.length; i++) {
+      const char = result[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (char === "\\") {
+          escaped = true;
+        } else if (char === '"') {
+          inString = false;
+        }
+        continue;
+      }
+
+      if (char === '"') {
+        inString = true;
+      } else if (char === "{") {
+        depth++;
+      } else if (char === "}") {
+        depth--;
+        if (depth === 0) {
+          if (result[i + 1] === "]") end = i + 2;
+          break;
+        }
+      }
+    }
+
+    if (end < 0) {
+      result = result.slice(0, start);
+    } else {
+      result = `${result.slice(0, start)}${result.slice(end)}`;
+    }
+  }
+}
+
 export function computePackagePaymentStatus(
   totalPrice: number,
   totalPaid: number
@@ -57,23 +157,18 @@ export function parsePaymentPlanFromNotes(
   fallbackCreatedAt?: string
 ): PackagePaymentPlanMeta {
   if (notes) {
-    const match = notes.match(/\[PaymentPlan:(\{[\s\S]*?\})\]/);
-    if (match) {
-      try {
-        const parsed = JSON.parse(match[1]) as PackagePaymentPlanMeta;
-        const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
-          parsed.total_price,
-          parsed.total_paid
-        );
-        return {
-          ...parsed,
-          remaining_balance: remainingBalance,
-          payment_status: paymentStatus,
-          payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-        };
-      } catch {
-        // ignore malformed JSON
-      }
+    const parsed = extractPaymentPlan(notes);
+    if (parsed) {
+      const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
+        parsed.total_price,
+        parsed.total_paid
+      );
+      return {
+        ...parsed,
+        remaining_balance: remainingBalance,
+        payment_status: paymentStatus,
+        payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+      };
     }
   }
 
@@ -105,7 +200,7 @@ export function upsertPaymentPlanInNotes(
   notes: string | null | undefined,
   plan: PackagePaymentPlanMeta
 ): string {
-  const cleanNotes = (notes || "").replace(/\n?\[PaymentPlan:\{[\s\S]*?\}\]/g, "").trim();
+  const cleanNotes = removePaymentPlanTags(notes || "");
   const tag = `[PaymentPlan:${JSON.stringify(plan)}]`;
   return cleanNotes ? `${cleanNotes}\n${tag}` : tag;
 }
