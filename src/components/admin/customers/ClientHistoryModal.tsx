@@ -862,9 +862,15 @@ export function ClientHistoryModal({
                         Sessions: {pkg.sessions_remaining} remaining of {pkg.total_sessions} • {pkg.branch_name}
                       </p>
                     </div>
-                    <div className="text-right">
-                      <span className="text-[10px] uppercase font-bold text-slate-400">Paid</span>
-                      <p className="font-mono font-bold text-emerald-700">{formatPHP(pkg.price_paid)}</p>
+                    <div className="text-right space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-slate-400">Payment</span>
+                      <p className="font-mono font-bold text-emerald-700">
+                        {formatPHP(pkg.total_paid ?? pkg.price_paid)} / {formatPHP(pkg.total_price ?? pkg.price_paid)}
+                      </p>
+                      <p className={`text-[10px] font-bold ${pkg.payment_status === "PARTIALLY PAID" ? "text-amber-700" : pkg.payment_status === "UNPAID" ? "text-red-700" : "text-emerald-700"}`}>
+                        {pkg.payment_status ?? "FULLY PAID"}
+                        {(pkg.remaining_balance ?? 0) > 0 ? ` • Balance: ${formatPHP(pkg.remaining_balance ?? 0)}` : ""}
+                      </p>
                     </div>
                   </div>
                 ))}

@@ -9,6 +9,7 @@ import { requireStaff } from "@/lib/auth";
 import { hasServerPermission } from "@/lib/rbac";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
+import { parsePaymentPlanFromNotes } from "@/lib/packages/payment-helpers";
 import type {
   CustomerProfile,
   InstallmentApplication,
@@ -410,23 +411,35 @@ export async function getCompleteClientFile(
       .eq("customer_id", customerId)
       .order("created_at", { ascending: false });
 
-    const packages: CustomerPackage[] = (rawPackages || []).map((pkg: any) => ({
-      id: pkg.id,
-      customer_id: pkg.customer_id,
-      package_name: pkg.package_name,
-      treatment_id: pkg.treatment_id,
-      treatment_name: pkg.treatments?.name || null,
-      branch_id: pkg.branch_id,
-      branch_name: pkg.branches?.name || "Main Clinic",
-      total_sessions: Number(pkg.total_sessions),
-      sessions_remaining: Number(pkg.sessions_remaining),
-      price_paid: roundCurrency(Number(pkg.price_paid)),
-      start_date: pkg.start_date,
-      expiry_date: pkg.expiry_date,
-      status: pkg.status,
-      notes: pkg.notes,
-      created_at: pkg.created_at,
-    }));
+    const packages: CustomerPackage[] = (rawPackages || []).map((pkg: any) => {
+      const plan = parsePaymentPlanFromNotes(
+        pkg.notes,
+        pkg.id,
+        Number(pkg.price_paid || 0),
+        pkg.created_at
+      );
+      return {
+        id: pkg.id,
+        customer_id: pkg.customer_id,
+        package_name: pkg.package_name,
+        treatment_id: pkg.treatment_id,
+        treatment_name: pkg.treatments?.name || null,
+        branch_id: pkg.branch_id,
+        branch_name: pkg.branches?.name || "Main Clinic",
+        total_sessions: Number(pkg.total_sessions),
+        sessions_remaining: Number(pkg.sessions_remaining),
+        price_paid: roundCurrency(plan.total_paid),
+        total_price: roundCurrency(plan.total_price),
+        total_paid: roundCurrency(plan.total_paid),
+        remaining_balance: roundCurrency(plan.remaining_balance),
+        payment_status: plan.payment_status,
+        start_date: pkg.start_date,
+        expiry_date: pkg.expiry_date,
+        status: pkg.status,
+        notes: pkg.notes,
+        created_at: pkg.created_at,
+      };
+    });
 
     // 8. Build Unified Deduplicated Payments
     const allInstallmentPaymentsFlat: InstallmentPayment[] = applications.flatMap((a) => a.payments || []);

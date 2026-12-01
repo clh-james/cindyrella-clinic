@@ -167,6 +167,10 @@ export interface CustomerPackage {
   total_sessions: number;
   sessions_remaining: number;
   price_paid: number;
+  total_price?: number;
+  total_paid?: number;
+  remaining_balance?: number;
+  payment_status?: "UNPAID" | "PARTIALLY PAID" | "FULLY PAID";
   start_date?: string | null;
   expiry_date?: string | null;
   expires_at?: string | null;
