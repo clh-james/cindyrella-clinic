@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { CustomerPackage, PackageTemplateItem } from "./types";
 import { RedeemSessionModal } from "./RedeemSessionModal";
+import { CollectPaymentModal, type CollectPaymentTarget } from "./CollectPaymentModal";
+import { parsePaymentPlanFromNotes } from "@/lib/packages/payment-helpers";
 import { SellPackageModal } from "./SellPackageModal";
 import { EditPackageModal } from "./EditPackageModal";
 import { deleteCustomerPackage } from "./actions";
@@ -40,6 +42,7 @@ export function PackagesClient({
   const [sellModalOpen, setSellModalOpen] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [redeemTarget, setRedeemTarget] = useState<CustomerPackage | null>(null);
+  const [collectTarget, setCollectTarget] = useState<CollectPaymentTarget | null>(null);
   const [editTarget, setEditTarget] = useState<CustomerPackage | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CustomerPackage | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -449,10 +452,61 @@ export function PackagesClient({
                           {pkg.expiry_date && <div>Expires: {pkg.expiry_date}</div>}
                         </td>
 
-                        <td className="py-3.5 px-4">{getStatusBadge(pkg.status)}</td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-col gap-1 items-start">
+                            {getStatusBadge(pkg.status)}
+                            {(() => {
+                              const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
+                              return (
+                                <>
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    plan.payment_status === "FULLY PAID"
+                                      ? "bg-emerald-100 text-emerald-700"
+                                      : plan.payment_status === "PARTIALLY PAID"
+                                      ? "bg-amber-100 text-amber-700"
+                                      : "bg-red-100 text-red-700"
+                                  }`}>
+                                    {plan.payment_status}
+                                  </span>
+                                  {plan.remaining_balance > 0 && (
+                                    <span className="text-[10px] font-semibold text-amber-700">
+                                      Bal: ₱{plan.remaining_balance.toLocaleString()}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        </td>
 
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
+                            {(() => {
+                              const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
+                              if (plan.remaining_balance > 0) {
+                                return (
+                                  <button
+                                    onClick={() =>
+                                      setCollectTarget({
+                                        id: pkg.id,
+                                        reference_number: plan.reference_number,
+                                        package_name: pkg.package_name,
+                                        customer_name: `${pkg.customer?.first_name || ""} ${pkg.customer?.last_name || ""}`.trim() || "Customer",
+                                        total_price: plan.total_price,
+                                        total_paid: plan.total_paid,
+                                        remaining_balance: plan.remaining_balance,
+                                        payment_status: plan.payment_status,
+                                      })
+                                    }
+                                    title="Collect Additional Payment"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs shadow-xs hover:bg-emerald-700 transition-all"
+                                  >
+                                    Collect
+                                  </button>
+                                );
+                              }
+                              return null;
+                            })()}
                             {pkg.status === "active" && pkg.sessions_remaining > 0 ? (
                               <button
                                 onClick={() => setRedeemTarget(pkg)}
@@ -617,6 +671,14 @@ export function PackagesClient({
       )}
 
       {/* Modals */}
+      {collectTarget && (
+        <CollectPaymentModal
+          target={collectTarget}
+          onClose={() => setCollectTarget(null)}
+          onSuccess={() => window.location.reload()}
+        />
+      )}
+
       {redeemTarget && (
         <RedeemSessionModal
           pkg={redeemTarget}

@@ -4,6 +4,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/auth";
 import { hasServerPermission } from "@/lib/rbac";
 import { revalidatePath } from "next/cache";
+import {
+  computePackagePaymentStatus,
+  generatePackageReference,
+  parsePaymentPlanFromNotes,
+  upsertPaymentPlanInNotes,
+  type PackagePaymentRecord,
+} from "@/lib/packages/payment-helpers";
 
 export async function sellCustomerPackage(data: {
   customerId?: string;
@@ -14,7 +21,10 @@ export async function sellCustomerPackage(data: {
   branchId?: string;
   totalSessions: number;
   pricePaid: number;
+  totalPrice?: number;
+  paymentMode?: "full" | "partial";
   paymentMethod?: string;
+  paymentReference?: string;
   expiryMonths?: number;
   notes?: string;
 }) {
@@ -72,6 +82,48 @@ export async function sellCustomerPackage(data: {
   const startDateStr = new Date().toISOString().slice(0, 10);
 
   const totalSessions = Math.max(1, Number(data.totalSessions) || 6);
+  const totalPackagePrice = Math.max(0, Number(data.totalPrice ?? data.pricePaid) || 0);
+  const initialAmountPaid = Math.min(
+    totalPackagePrice,
+    Math.max(0, Number(data.pricePaid) || 0)
+  );
+  const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
+    totalPackagePrice,
+    initialAmountPaid
+  );
+
+  const packageRef = generatePackageReference("PKG");
+  const paymentRef = generatePackageReference("PAY");
+  const nowIso = new Date().toISOString();
+  const initialPaymentRecord: PackagePaymentRecord[] =
+    initialAmountPaid > 0
+      ? [
+          {
+            id: crypto.randomUUID(),
+            reference_number: paymentRef,
+            amount: initialAmountPaid,
+            payment_method: data.paymentMethod || "cash",
+            payment_reference: data.paymentReference || null,
+            payment_type:
+              initialAmountPaid >= totalPackagePrice ? "full_payment" : "down_payment",
+            cashier_id: staff.id,
+            cashier_name: staff.fullName,
+            status: "completed",
+            notes: data.notes || null,
+            created_at: nowIso,
+          },
+        ]
+      : [];
+
+  const baseNotes = data.notes ? `[Notes: ${data.notes}]` : null;
+  const notesWithPlan = upsertPaymentPlanInNotes(baseNotes, {
+    reference_number: packageRef,
+    total_price: totalPackagePrice,
+    total_paid: initialAmountPaid,
+    remaining_balance: remainingBalance,
+    payment_status: paymentStatus,
+    payments: initialPaymentRecord,
+  });
 
   // 3. Insert customer package
   const { data: pkg, error: pkgError } = await supabase
@@ -83,11 +135,11 @@ export async function sellCustomerPackage(data: {
       branch_id: data.branchId || staff.branchId || null,
       total_sessions: totalSessions,
       sessions_remaining: totalSessions,
-      price_paid: Math.max(0, Number(data.pricePaid) || 0),
+      price_paid: initialAmountPaid,
       start_date: startDateStr,
       expiry_date: expiryDateStr,
       status: "active",
-      notes: data.notes ? `[Notes: ${data.notes}]` : null,
+      notes: notesWithPlan,
     })
     .select("id")
     .single();
@@ -486,6 +538,272 @@ export async function deleteCustomerPackage(packageId: string) {
 
   revalidatePath("/admin/packages");
   revalidatePath("/admin/customers");
+  return { success: true };
+}
+
+export async function collectPackagePayment(input: {
+  packageId: string;
+  amount: number;
+  paymentMethod: string;
+  paymentReference?: string;
+  notes?: string;
+}) {
+  const staff = await requireStaff();
+  const canCollect =
+    (await hasServerPermission("pos.create_sale")) ||
+    (await hasServerPermission("packages.create")) ||
+    ["super_admin", "admin", "manager", "cashier"].includes(staff.role);
+
+  if (!canCollect) {
+    return { error: "Forbidden: You do not have permission to collect payments." };
+  }
+
+  const amount = Math.round((Number(input.amount) || 0) * 100) / 100;
+  if (amount <= 0) {
+    return { error: "Payment amount must be greater than zero." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: pkg, error: fetchErr } = await supabase
+    .from("customer_packages")
+    .select("id, customer_id, branch_id, package_name, price_paid, notes, created_at, customer:customers(first_name, last_name, phone)")
+    .eq("id", input.packageId)
+    .single();
+
+  if (fetchErr || !pkg) {
+    return { error: "Package record not found." };
+  }
+
+  // Branch-level RBAC check (unless super_admin/admin)
+  if (
+    staff.role !== "super_admin" &&
+    staff.role !== "admin" &&
+    staff.branchId &&
+    pkg.branch_id &&
+    pkg.branch_id !== staff.branchId
+  ) {
+    return { error: "Forbidden: You can only collect payments for your assigned branch." };
+  }
+
+  const plan = parsePaymentPlanFromNotes(
+    pkg.notes,
+    pkg.id,
+    Number(pkg.price_paid || 0),
+    pkg.created_at
+  );
+
+  if (plan.remaining_balance <= 0) {
+    return { error: "This package is already FULLY PAID." };
+  }
+
+  if (amount > plan.remaining_balance) {
+    return {
+      error: `Overpayment prevented: amount (₱${amount.toLocaleString()}) exceeds remaining balance (₱${plan.remaining_balance.toLocaleString()}).`,
+    };
+  }
+
+  const paymentRef = generatePackageReference("PAY");
+  const nowIso = new Date().toISOString();
+  const newPayment: PackagePaymentRecord = {
+    id: crypto.randomUUID(),
+    reference_number: paymentRef,
+    amount,
+    payment_method: input.paymentMethod || "cash",
+    payment_reference: input.paymentReference || null,
+    payment_type: "subsequent_payment",
+    cashier_id: staff.id,
+    cashier_name: staff.fullName,
+    status: "completed",
+    notes: input.notes || null,
+    created_at: nowIso,
+  };
+
+  const newTotalPaid = Math.round((plan.total_paid + amount) * 100) / 100;
+  const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
+    plan.total_price,
+    newTotalPaid
+  );
+
+  const updatedPlan = {
+    ...plan,
+    total_paid: newTotalPaid,
+    remaining_balance: remainingBalance,
+    payment_status: paymentStatus,
+    payments: [...plan.payments, newPayment],
+  };
+
+  const updatedNotes = upsertPaymentPlanInNotes(pkg.notes, updatedPlan);
+
+  const { error: updErr } = await supabase
+    .from("customer_packages")
+    .update({
+      price_paid: newTotalPaid,
+      notes: updatedNotes,
+      updated_at: nowIso,
+    })
+    .eq("id", pkg.id);
+
+  if (updErr) {
+    return { error: updErr.message || "Failed to record payment." };
+  }
+
+  // Audit log
+  try {
+    await supabase.from("client_audit_logs").insert({
+      customer_id: pkg.customer_id,
+      actor_id: staff.id,
+      action: "PACKAGE_PAYMENT_COLLECTED",
+      export_type: "UPDATE",
+      branch_id: pkg.branch_id || staff.branchId || null,
+      metadata: {
+        actor: staff.fullName,
+        package_id: pkg.id,
+        package_reference: plan.reference_number,
+        payment_reference: paymentRef,
+        amount_paid_now: amount,
+        total_paid: newTotalPaid,
+        remaining_balance: remainingBalance,
+        payment_status: paymentStatus,
+        payment_method: input.paymentMethod || "cash",
+      },
+    });
+  } catch (logErr) {
+    console.error("Failed to log package payment:", logErr);
+  }
+
+  revalidatePath("/admin/packages");
+  revalidatePath("/admin/customers");
+  revalidatePath("/admin/reports/sales");
+
+  const cust = pkg.customer as unknown as { first_name?: string; last_name?: string; phone?: string } | null;
+
+  return {
+    success: true,
+    receipt: {
+      packageId: pkg.id,
+      packageReference: plan.reference_number,
+      paymentReference: paymentRef,
+      packageName: pkg.package_name,
+      customerName: cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "Customer",
+      customerPhone: cust?.phone || "",
+      totalPackagePrice: plan.total_price,
+      amountPaidNow: amount,
+      totalPaymentsReceived: newTotalPaid,
+      remainingBalance,
+      paymentStatus,
+      paymentMethod: input.paymentMethod || "cash",
+      cashierName: staff.fullName,
+      paidAt: nowIso,
+    },
+  };
+}
+
+export async function voidOrRefundPackagePayment(input: {
+  packageId: string;
+  paymentId: string;
+  action: "voided" | "refunded";
+  reason: string;
+}) {
+  const staff = await requireStaff();
+  if (!["super_admin", "admin", "manager"].includes(staff.role)) {
+    return { error: "Forbidden: Only Manager or Admin can authorize voids or refunds." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: pkg, error: fetchErr } = await supabase
+    .from("customer_packages")
+    .select("id, customer_id, branch_id, package_name, price_paid, notes, created_at")
+    .eq("id", input.packageId)
+    .single();
+
+  if (fetchErr || !pkg) {
+    return { error: "Package record not found." };
+  }
+
+  const plan = parsePaymentPlanFromNotes(
+    pkg.notes,
+    pkg.id,
+    Number(pkg.price_paid || 0),
+    pkg.created_at
+  );
+
+  const target = plan.payments.find((p) => p.id === input.paymentId);
+  if (!target) {
+    return { error: "Payment record not found." };
+  }
+  if (target.status !== "completed") {
+    return { error: `Payment is already ${target.status}.` };
+  }
+
+  // Preserve historical record, mark status as voided/refunded
+  const updatedPayments = plan.payments.map((p) =>
+    p.id === input.paymentId
+      ? {
+          ...p,
+          status: input.action,
+          notes: `${p.notes ? p.notes + " | " : ""}[${input.action.toUpperCase()} by ${staff.fullName}: ${input.reason}]`,
+        }
+      : p
+  );
+
+  const newTotalPaid = updatedPayments
+    .filter((p) => p.status === "completed")
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+  const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
+    plan.total_price,
+    newTotalPaid
+  );
+
+  const updatedPlan = {
+    ...plan,
+    total_paid: newTotalPaid,
+    remaining_balance: remainingBalance,
+    payment_status: paymentStatus,
+    payments: updatedPayments,
+  };
+
+  const updatedNotes = upsertPaymentPlanInNotes(pkg.notes, updatedPlan);
+
+  const { error: updErr } = await supabase
+    .from("customer_packages")
+    .update({
+      price_paid: newTotalPaid,
+      notes: updatedNotes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", pkg.id);
+
+  if (updErr) {
+    return { error: updErr.message || "Failed to update payment status." };
+  }
+
+  try {
+    await supabase.from("client_audit_logs").insert({
+      customer_id: pkg.customer_id,
+      actor_id: staff.id,
+      action: input.action === "refunded" ? "PACKAGE_PAYMENT_REFUNDED" : "PACKAGE_PAYMENT_VOIDED",
+      export_type: "UPDATE",
+      branch_id: pkg.branch_id || staff.branchId || null,
+      metadata: {
+        actor: staff.fullName,
+        package_id: pkg.id,
+        package_reference: plan.reference_number,
+        payment_reference: target.reference_number,
+        amount: target.amount,
+        reason: input.reason,
+        new_total_paid: newTotalPaid,
+        remaining_balance: remainingBalance,
+        payment_status: paymentStatus,
+      },
+    });
+  } catch (logErr) {
+    console.error("Failed to log void/refund:", logErr);
+  }
+
+  revalidatePath("/admin/packages");
+  revalidatePath("/admin/customers");
+  revalidatePath("/admin/reports/sales");
   return { success: true };
 }
 

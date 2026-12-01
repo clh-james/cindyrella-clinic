@@ -50,7 +50,10 @@ export function SellPackageModal({
   const [customPrice, setCustomPrice] = useState(70000);
 
   const [branchId, setBranchId] = useState(currentBranchId || branches[0]?.id || "");
+  const [paymentMode, setPaymentMode] = useState<"full" | "partial">("full");
+  const [partialAmount, setPartialAmount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentReference, setPaymentReference] = useState("");
   const [expiryMonths, setExpiryMonths] = useState(12);
   const [notes, setNotes] = useState("");
 
@@ -118,6 +121,16 @@ export function SellPackageModal({
     const finalTreatmentId =
       packageType === "preset" ? calculatedPreset.treatmentId : (customTreatmentId || undefined);
 
+    const amountPaidNow =
+      paymentMode === "full"
+        ? finalPrice
+        : Math.max(0, Math.min(finalPrice, Number(partialAmount) || 0));
+
+    if (paymentMode === "partial" && amountPaidNow > finalPrice) {
+      toast.error("Amount paid cannot exceed total package price.");
+      return;
+    }
+
     startTransition(async () => {
       const res = await sellCustomerPackage({
         customerId: customerMode === "existing" ? selectedCustomerId : undefined,
@@ -127,8 +140,11 @@ export function SellPackageModal({
         treatmentId: finalTreatmentId,
         branchId,
         totalSessions: finalSessions,
-        pricePaid: finalPrice,
+        totalPrice: finalPrice,
+        pricePaid: amountPaidNow,
+        paymentMode,
         paymentMethod,
+        paymentReference: paymentReference.trim() || undefined,
         expiryMonths,
         notes: notes.trim() || undefined,
       });
@@ -433,6 +449,106 @@ export function SellPackageModal({
               </div>
             )}
           </div>
+
+          {/* Payment Mode: Full vs Down Payment */}
+          {(() => {
+            const pkgName = packageType === "preset" ? calculatedPreset.name : (customName || "Custom Package");
+            const totalPkgPrice = packageType === "preset" ? calculatedPreset.price : customPrice;
+            const paidNow = paymentMode === "full" ? totalPkgPrice : Math.max(0, Math.min(totalPkgPrice, Number(partialAmount) || 0));
+            const remBal = Math.max(0, totalPkgPrice - paidNow);
+            const payStatus = paidNow <= 0 && totalPkgPrice > 0 ? "UNPAID" : paidNow < totalPkgPrice ? "PARTIALLY PAID" : "FULLY PAID";
+            return (
+              <div className="space-y-3 pt-2 border-t border-line">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">Payment Option</label>
+                  <div className="flex rounded-lg bg-pale p-0.5 border border-line">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode("full")}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
+                        paymentMode === "full" ? "bg-white text-royal shadow-xs" : "text-ink-soft hover:text-ink"
+                      }`}
+                    >
+                      Full Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentMode("partial");
+                        if (!partialAmount && totalPkgPrice > 0) {
+                          setPartialAmount(String(Math.round(totalPkgPrice * 0.5)));
+                        }
+                      }}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
+                        paymentMode === "partial" ? "bg-white text-amber-700 shadow-xs" : "text-ink-soft hover:text-ink"
+                      }`}
+                    >
+                      Down Payment / Partial
+                    </button>
+                  </div>
+                </div>
+
+                {paymentMode === "partial" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-ink-soft mb-1">Down Payment Amount (₱)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={totalPkgPrice}
+                        step="0.01"
+                        value={partialAmount}
+                        onChange={(e) => setPartialAmount(e.target.value)}
+                        placeholder="0.00"
+                        className="w-full bg-white border border-amber-300 rounded-lg px-3 py-2 text-xs font-bold text-ink focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-ink-soft mb-1">Payment Ref # (Optional)</label>
+                      <input
+                        type="text"
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        placeholder="GCash / Card Ref"
+                        className="w-full bg-white border border-line rounded-lg px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-royal/30"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="rounded-xl bg-pale/60 border border-line p-3 text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-ink-soft">Package:</span>
+                    <span className="font-semibold text-ink">{pkgName}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-soft">Total Package Price:</span>
+                    <span className="font-semibold text-ink">₱{totalPkgPrice.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-soft">Amount Paid Now:</span>
+                    <span className="font-bold text-emerald-700">₱{paidNow.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-ink-soft">Remaining Balance:</span>
+                    <span className={`font-bold ${remBal > 0 ? "text-amber-700" : "text-ink"}`}>₱{remBal.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-1 border-t border-line/60">
+                    <span className="text-ink-soft">Payment Status:</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      payStatus === "FULLY PAID"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : payStatus === "PARTIALLY PAID"
+                        ? "bg-amber-100 text-amber-700"
+                        : "bg-red-100 text-red-700"
+                    }`}>
+                      {payStatus}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Payment & Branch Info */}
           <div className="grid grid-cols-2 gap-3 pt-2 border-t border-line">
