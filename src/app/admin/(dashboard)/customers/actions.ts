@@ -537,11 +537,10 @@ export async function getCompleteClientFile(
         const recIds = openRecs.map((r: { id: string }) => r.id);
         const { data: payRows } = await supabase
           .from("customer_receivable_payments")
-          .select("receivable_id, amount, status")
+          .select("receivable_id, amount")
           .in("receivable_id", recIds);
         const totalOrig = openRecs.reduce((s: number, r: { original_amount?: number }) => s + Number(r.original_amount || 0), 0);
         const totalPaidAr = (payRows || [])
-          .filter((p: { status?: string }) => !p.status || (p.status !== "voided" && p.status !== "reversed" && p.status !== "refunded"))
           .reduce((s: number, p: { amount?: number }) => s + Number(p.amount || 0), 0);
         const arOutstanding = Math.max(0, totalOrig - totalPaidAr);
         if (arOutstanding > 0 || totalPaidAr > 0) {
