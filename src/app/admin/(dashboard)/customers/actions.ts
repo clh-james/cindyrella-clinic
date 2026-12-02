@@ -551,8 +551,8 @@ export async function getCompleteClientFile(
           completeFile.summary.total_contract_value = roundCurrency(
             Number(completeFile.summary.total_contract_value || 0) + totalOrig
           );
-          completeFile.summary.total_paid_installments = roundCurrency(
-            Number(completeFile.summary.total_paid_installments || 0) + totalPaidAr
+          completeFile.summary.total_valid_payments = roundCurrency(
+            Number(completeFile.summary.total_valid_payments || 0) + totalPaidAr
           );
         }
       }
