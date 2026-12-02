@@ -6,7 +6,6 @@ import { voidTransaction } from "./actions";
 import { setAppointmentHandler } from "@/app/admin/actions";
 import { Search, ReceiptText, Ban, AlertTriangle, UserCheck, User, Loader2, Calendar, Filter, X, Printer } from "lucide-react";
 import toast from "react-hot-toast";
-import { parsePaymentPlanFromNotes } from "@/lib/packages/payment-helpers";
 
 const peso = (n: number) => `₱${n.toLocaleString("en-PH")}`;
 
@@ -53,18 +52,18 @@ export function TransactionsClient({
   sales, 
   appointments,
   staffList = [],
-  customerPackages = []
+  receivables = []
 }: { 
   sales: any[]; 
   appointments: any[];
   staffList?: { id: string; full_name: string; role?: string; branch_id?: string | null }[];
-  customerPackages?: {
+  receivables?: {
     id: string;
-    customer_id: string;
-    package_name: string;
-    price_paid: number;
-    notes?: string | null;
-    created_at: string;
+    appointment_id: string | null;
+    payment_status: string;
+    original_amount: number | string;
+    total_paid: number | string;
+    outstanding_balance: number | string;
   }[];
 }) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -81,15 +80,10 @@ export function TransactionsClient({
     return new Map(staffList.map((s) => [s.id, s.full_name]));
   }, [staffList]);
 
-  const customerPackageMap = useMemo(() => {
-    const map = new Map<string, typeof customerPackages>();
-    for (const pkg of customerPackages) {
-      const list = map.get(pkg.customer_id) || [];
-      list.push(pkg);
-      map.set(pkg.customer_id, list);
-    }
-    return map;
-  }, [customerPackages]);
+  const receivableMap = useMemo(
+    () => new Map(receivables.filter((r) => r.appointment_id).map((r) => [r.appointment_id as string, r])),
+    [receivables]
+  );
 
   const getClassificationBadge = (c?: string) => {
     const norm = (c || "").toLowerCase();
@@ -223,14 +217,14 @@ export function TransactionsClient({
         }
         const { iso, search: dateSearch } = getDateSearchStrings(dateObj);
         const methodSearch = getMethodSearchString(a.payment_method);
-        const customerPackage = customerPackageMap.get(a.customer_id)?.[0];
-        const packagePlan = customerPackage
-          ? parsePaymentPlanFromNotes(
-              customerPackage.notes,
-              customerPackage.id,
-              Number(customerPackage.price_paid || 0),
-              customerPackage.created_at
-            )
+        const receivable = receivableMap.get(a.id);
+        const packagePlan = receivable
+          ? {
+              total_paid: Number(receivable.total_paid || 0),
+              total_price: Number(receivable.original_amount || 0),
+              remaining_balance: Number(receivable.outstanding_balance || 0),
+              payment_status: receivable.payment_status,
+            }
           : null;
 
         return {
@@ -254,7 +248,7 @@ export function TransactionsClient({
         };
       })
     ].sort((a, b) => b.date.getTime() - a.date.getTime());
-  }, [sales, appointments, staffMap, customerPackageMap]);
+  }, [sales, appointments, staffMap, receivableMap]);
 
   const [txList, setTxList] = useState(initialCombined);
 

@@ -727,6 +727,10 @@ export function FinancialStatementsClient({
                     <span>Client Financing & Installment Collections</span>
                     <span className="font-medium text-ink">{peso(income.revenue.installmentCollections)}</span>
                   </div>
+                  <div className="flex justify-between text-ink-soft hover:text-ink py-1">
+                    <span>Accounts Receivable Collections (payments against prior sales)</span>
+                    <span className="font-medium text-ink">{peso(income.revenue.accountsReceivableCollections)}</span>
+                  </div>
                 </div>
 
                 <div className="pt-2 border-t border-line/40 flex justify-between text-sm font-semibold text-ink">

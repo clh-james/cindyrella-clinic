@@ -30,12 +30,26 @@ export async function processPOSWalkin(input: {
   paymentMethod: string;
   paymentReference?: string;
   amountDue: number;
+  amountPaid?: number;
   discountAmount?: number;
   discountReason?: string;
 }) {
   const hasAccess = await hasServerPermission("pos.create_sale");
   if (!hasAccess) {
     return { error: "Forbidden: You do not have permission to create sales." };
+  }
+
+  const amountDue = Math.round(Number(input.amountDue));
+  const amountPaid = Math.round(Number(input.amountPaid ?? input.amountDue));
+  if (!Number.isFinite(amountDue) || amountDue < 0 || !Number.isFinite(amountPaid) || amountPaid < 0 || amountPaid > amountDue) {
+    return { error: "Collected amount must be between zero and the transaction total." };
+  }
+  const paymentActor = await requirePOSStaff();
+  if (!["super_admin", "admin"].includes(paymentActor.role) && paymentActor.branchId !== input.branchId) {
+    return { error: "Forbidden: You can only process POS transactions for your assigned branch." };
+  }
+  if (amountDue > 0 && amountPaid === 0 && !(await hasPOSPermission("pos.create_credit_sale"))) {
+    return { error: "Credit checkout requires manager or administrator permission." };
   }
 
   const supabase = await createClient();
@@ -129,13 +143,15 @@ export async function processPOSWalkin(input: {
     appointment_date: date.toISOString().split('T')[0],
     appointment_time: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
     payment_method: safePaymentMethod,
-    amount_due: Math.round(Number(input.amountDue)),
+    amount_due: amountDue,
+    amount_paid: amountPaid,
+    cashier_id: paymentActor.id,
     discount_amount: Math.round(Number(input.discountAmount || 0)),
     discount_reason: input.discountReason || null,
     client_classification: safeClassification,
     handled_by: safeHandlerId,
     status: "completed",
-    payment_status: "paid",
+    payment_status: amountPaid >= amountDue ? "paid" : amountPaid > 0 ? "partially_paid" : "pending",
     notes: notesWithClassification
   };
 
@@ -297,6 +313,11 @@ export async function processPOSRetail(input: {
       ? `${combinedReason} [PaymentRef:${safeRetailPaymentRef}]`
       : `[PaymentRef:${safeRetailPaymentRef}]`;
   }
+  const retailActor = await requirePOSStaff();
+  if (!["super_admin", "admin"].includes(retailActor.role) && retailActor.branchId !== input.branchId) {
+    return { error: "Forbidden: You can only process POS transactions for your assigned branch." };
+  }
+
   const salePayload: Record<string, unknown> = {
     reference_number: referenceNumber,
     total_amount: Math.round(Number(input.amountDue)),
@@ -503,3 +524,5 @@ export async function getRecentTransactions() {
 
   return { transactions: combined.slice(0, 30) };
 }
+import { requireStaff as requirePOSStaff } from "@/lib/auth";
+import { hasServerPermission as hasPOSPermission } from "@/lib/rbac";

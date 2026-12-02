@@ -547,6 +547,7 @@ export async function collectPackagePayment(input: {
   paymentMethod: string;
   paymentReference?: string;
   notes?: string;
+  idempotencyKey?: string;
 }) {
   const staff = await requireStaff();
   const canCollect =
@@ -576,11 +577,8 @@ export async function collectPackagePayment(input: {
 
   // Branch-level RBAC check (unless super_admin/admin)
   if (
-    staff.role !== "super_admin" &&
-    staff.role !== "admin" &&
-    staff.branchId &&
-    pkg.branch_id &&
-    pkg.branch_id !== staff.branchId
+    !["super_admin", "admin"].includes(staff.role) &&
+    (!staff.branchId || !pkg.branch_id || pkg.branch_id !== staff.branchId)
   ) {
     return { error: "Forbidden: You can only collect payments for your assigned branch." };
   }
@@ -602,50 +600,30 @@ export async function collectPackagePayment(input: {
     };
   }
 
-  const paymentRef = generatePackageReference("PAY");
   const nowIso = new Date().toISOString();
-  const newPayment: PackagePaymentRecord = {
-    id: crypto.randomUUID(),
-    reference_number: paymentRef,
-    amount,
-    payment_method: input.paymentMethod || "cash",
-    payment_reference: input.paymentReference || null,
-    payment_type: "subsequent_payment",
-    cashier_id: staff.id,
-    cashier_name: staff.fullName,
-    status: "completed",
-    notes: input.notes || null,
-    created_at: nowIso,
-  };
-
-  const newTotalPaid = Math.round((plan.total_paid + amount) * 100) / 100;
-  const { remainingBalance, paymentStatus } = computePackagePaymentStatus(
-    plan.total_price,
-    newTotalPaid
-  );
-
-  const updatedPlan = {
-    ...plan,
-    total_paid: newTotalPaid,
-    remaining_balance: remainingBalance,
-    payment_status: paymentStatus,
-    payments: [...plan.payments, newPayment],
-  };
-
-  const updatedNotes = upsertPaymentPlanInNotes(pkg.notes, updatedPlan);
-
-  const { error: updErr } = await supabase
-    .from("customer_packages")
-    .update({
-      price_paid: newTotalPaid,
-      notes: updatedNotes,
-      updated_at: nowIso,
-    })
-    .eq("id", pkg.id);
-
-  if (updErr) {
-    return { error: updErr.message || "Failed to record payment." };
+  const paymentMethod = input.paymentMethod || "cash";
+  const normalizedPaymentMethod = paymentMethod === "maya" ? "gcash" :
+    paymentMethod === "credit_card" ? "card" : paymentMethod;
+  const idempotencyKey = input.idempotencyKey || crypto.randomUUID();
+  const { data: paymentResult, error: paymentError } = await supabase.rpc("record_customer_package_payment", {
+    p_package_id: pkg.id,
+    p_amount: amount,
+    p_payment_method: normalizedPaymentMethod,
+    p_payment_date: nowIso,
+    p_cashier_id: staff.id,
+    p_cashier_name: staff.fullName,
+    p_idempotency_key: idempotencyKey,
+    p_notes: [input.paymentReference ? `External reference: ${input.paymentReference}` : "", input.notes || ""].filter(Boolean).join(" · ") || null,
+  });
+  if (paymentError) return { error: paymentError.message || "Failed to record payment." };
+  if (!paymentResult || typeof paymentResult !== "object" ||
+    !("payment_reference" in paymentResult) || !("paid_total" in paymentResult) || !("remaining_balance" in paymentResult)) {
+    return { error: "Payment was recorded but the receipt details could not be loaded." };
   }
+  const paymentRef = String(paymentResult.payment_reference);
+  const newTotalPaid = Number(paymentResult.paid_total);
+  const remainingBalance = Number(paymentResult.remaining_balance);
+  const { paymentStatus } = computePackagePaymentStatus(plan.total_price, newTotalPaid);
 
   // Audit log
   try {
@@ -664,7 +642,7 @@ export async function collectPackagePayment(input: {
         total_paid: newTotalPaid,
         remaining_balance: remainingBalance,
         payment_status: paymentStatus,
-        payment_method: input.paymentMethod || "cash",
+        payment_method: paymentMethod,
       },
     });
   } catch (logErr) {
@@ -691,7 +669,7 @@ export async function collectPackagePayment(input: {
       totalPaymentsReceived: newTotalPaid,
       remainingBalance,
       paymentStatus,
-      paymentMethod: input.paymentMethod || "cash",
+      paymentMethod,
       cashierName: staff.fullName,
       paidAt: nowIso,
     },
@@ -806,4 +784,3 @@ export async function voidOrRefundPackagePayment(input: {
   revalidatePath("/admin/reports/sales");
   return { success: true };
 }
-

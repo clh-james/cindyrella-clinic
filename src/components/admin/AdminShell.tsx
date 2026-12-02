@@ -59,6 +59,17 @@ const NAVIGATION_GROUPS: NavGroup[] = [
     ]
   },
   {
+    name: "FINANCIAL MANAGEMENT",
+    items: [
+      { name: "Accounts Receivable", href: "/admin/accounts-receivable", icon: Coins, permission: "accounts_receivable.view" },
+      { name: "A/R Dashboard", href: "/admin/accounts-receivable?tab=dashboard", icon: WalletCards, permission: "accounts_receivable.view" },
+      { name: "Customer Outstanding Balances", href: "/admin/accounts-receivable?tab=outstanding", icon: Users, permission: "accounts_receivable.view" },
+      { name: "Payment Collection", href: "/admin/accounts-receivable?tab=collection", icon: Banknote, permission: "accounts_receivable.collect" },
+      { name: "Payment History", href: "/admin/accounts-receivable?tab=history", icon: ReceiptText, permission: "accounts_receivable.view" },
+      { name: "A/R Aging Report", href: "/admin/accounts-receivable?tab=aging", icon: Clock, permission: "accounts_receivable.view" },
+    ]
+  },
+  {
     name: "OPERATIONS",
     items: [
       { name: "Transactions", href: "/admin/transactions", icon: ReceiptText, permission: "transactions.view" },

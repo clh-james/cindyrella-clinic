@@ -94,6 +94,36 @@ export async function calculateIncomeStatement(
   }
   const { data: installmentPayments } = await instPaymentQuery;
 
+  let arPaymentQuery = supabase
+    .from("customer_receivable_payments")
+    .select("id, receivable_id, amount, payment_method, payment_date, branch_id")
+    .gte("payment_date", startIso)
+    .lte("payment_date", endIso);
+  if (branchScope.id) {
+    arPaymentQuery = arPaymentQuery.eq("branch_id", branchScope.id);
+  }
+  const { data: arPayments } = await arPaymentQuery;
+
+  let arReversalQuery = supabase
+    .from("customer_receivable_reversals")
+    .select("payment_id, amount, created_at, customer_receivable_payments!inner(payment_method, branch_id)")
+    .gte("created_at", startIso)
+    .lte("created_at", endIso);
+  if (branchScope.id) {
+    arReversalQuery = arReversalQuery.eq("customer_receivable_payments.branch_id", branchScope.id);
+  }
+  const { data: arReversals } = await arReversalQuery;
+
+  let arSourceQuery = supabase
+    .from("customer_receivables")
+    .select("appointment_id, pos_sale_id");
+  if (branchScope.id) {
+    arSourceQuery = arSourceQuery.eq("branch_id", branchScope.id);
+  }
+  const { data: arAppointmentSources } = await arSourceQuery;
+  const arAppointmentIds = new Set((arAppointmentSources || []).map((r) => r.appointment_id).filter(Boolean));
+  const arPosSaleIds = new Set((arAppointmentSources || []).map((r) => r.pos_sale_id).filter(Boolean));
+
   // 5. Fetch Inventory Items (for cost valuation)
   const { data: inventoryItems } = await supabase
     .from("inventory_items")
@@ -199,7 +229,9 @@ export async function calculateIncomeStatement(
       // Net Operating Revenue = Gross Revenue - Discounts, which matches the actual cash/revenue collected.
       serviceRevenue += (amtPaid + discount);
       discountsAndPromos += discount;
-      tallyPayment(a.payment_method, amtPaid);
+      if (!arAppointmentIds.has(a.id)) {
+        tallyPayment(a.payment_method, amtPaid);
+      }
     }
   });
 
@@ -211,7 +243,9 @@ export async function calculateIncomeStatement(
     const amtPaid = Number(s.total_amount) || 0;
     const discount = Number(s.discount_amount) || 0;
     discountsAndPromos += discount;
-    tallyPayment(s.payment_method, amtPaid);
+    if (!arPosSaleIds.has(s.id)) {
+      tallyPayment(s.payment_method, amtPaid);
+    }
 
     const items = s.pos_sale_items || [];
     let itemsGross = 0;
@@ -370,6 +404,25 @@ export async function calculateIncomeStatement(
       discountsAndPromos,
       refundsAndReversals,
       netRevenue,
+      accountsReceivableCollections: (() => {
+        let total = 0;
+        (arPayments || []).forEach((payment) => {
+          const amount = Number(payment.amount) || 0;
+          total += amount;
+          tallyPayment(payment.payment_method, amount);
+        });
+        (arReversals || []).forEach((reversal) => {
+          const relatedPayment = Array.isArray(reversal.customer_receivable_payments)
+            ? reversal.customer_receivable_payments[0]
+            : reversal.customer_receivable_payments;
+          const amount = Number(reversal.amount) || 0;
+          if (relatedPayment) {
+            total -= amount;
+            tallyPayment(relatedPayment.payment_method, -amount);
+          }
+        });
+        return total;
+      })(),
       byPaymentMethod,
     },
     cogs: {
@@ -485,11 +538,28 @@ export async function calculateBalanceSheet(
     0
   );
 
+  let arBalanceQuery = supabase
+    .from("customer_receivable_balances")
+    .select("source_type, appointment_id, outstanding_balance, state, purchase_date, branch_id")
+    .eq("state", "open")
+    .lte("purchase_date", `${asOfDate}T23:59:59.999Z`);
+  if (branchScope.id) {
+    arBalanceQuery = arBalanceQuery.eq("branch_id", branchScope.id);
+  }
+  const { data: arBalances } = await arBalanceQuery;
+  const customerReceivables = (arBalances || []).reduce(
+    (sum, receivable) => sum + (Number(receivable.outstanding_balance) || 0),
+    0
+  );
+  const arAppointmentBalanceIds = new Set(
+    (arBalances || []).map((receivable) => receivable.appointment_id).filter(Boolean)
+  );
+
   // Unpaid Invoiced Appointments
   let unpaidApptQuery = supabase
     .from("appointments")
     .select("id, amount_due, payment_status, status, branch_id")
-    .eq("payment_status", "unpaid")
+    .in("payment_status", ["pending", "partially_paid"])
     .neq("status", "cancelled")
     .lte("appointment_date", asOfDate);
   if (branchScope.id) {
@@ -497,11 +567,11 @@ export async function calculateBalanceSheet(
   }
   const { data: unpaidAppts } = await unpaidApptQuery;
   const unpaidAppointmentsReceivable = (unpaidAppts || []).reduce(
-    (sum, a) => sum + (Number(a.amount_due) || 0),
+    (sum, a) => sum + (arAppointmentBalanceIds.has(a.id) ? 0 : Number(a.amount_due) || 0),
     0
   );
 
-  const totalAccountsReceivable = clientInstallmentsReceivable + unpaidAppointmentsReceivable;
+  const totalAccountsReceivable = clientInstallmentsReceivable + unpaidAppointmentsReceivable + customerReceivables;
 
   // --------------------------------------------------------------------------
   // ASSETS: Inventory Asset Valuation
@@ -638,6 +708,7 @@ export async function calculateBalanceSheet(
         accountsReceivable: {
           clientInstallmentsReceivable,
           unpaidAppointmentsReceivable,
+          customerReceivables,
           totalAccountsReceivable,
         },
         inventoryAsset: {

@@ -37,6 +37,8 @@ export function POSClient({
   cashierName?: string;
 }) {
   const [mode, setMode] = useState<"walkin" | "retail">("walkin");
+  const [paymentMode, setPaymentMode] = useState<"full" | "partial" | "credit">("full");
+  const [partialPaymentAmount, setPartialPaymentAmount] = useState("");
   const [cart, setCart] = useState<{ id: string; name: string; price: number; quantity: number; maxStock?: number; isVariablePrice?: boolean }[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "maya" | "bank_transfer">("cash");
   const [customerName, setCustomerName] = useState("");
@@ -190,6 +192,7 @@ export function POSClient({
   const [successData, setSuccessData] = useState<{
     referenceNumber: string;
     totalPaid: number;
+    remainingBalance: number;
     paymentMethod: string;
     paymentReference?: string;
     change: number;
@@ -397,7 +400,7 @@ export function POSClient({
       return;
     }
     setError(null);
-    setCashReceived(total); // Default to exact amount
+    setCashReceived(paymentMode === "credit" ? 0 : total);
     setReferenceNumber("");
     setShowPaymentModal(true);
   };
@@ -445,6 +448,16 @@ export function POSClient({
   };
 
   const processPayment = async () => {
+    const amountToCollect = mode === "retail" || paymentMode === "full"
+      ? total
+      : paymentMode === "credit"
+        ? 0
+        : Number(partialPaymentAmount) || 0;
+    if (mode === "walkin" && paymentMode === "partial" &&
+      (!Number.isFinite(amountToCollect) || amountToCollect <= 0 || amountToCollect >= total)) {
+      setError("Enter a down payment greater than zero and less than the transaction total.");
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -462,6 +475,7 @@ export function POSClient({
         paymentMethod,
         paymentReference: trimmedPaymentRef,
         amountDue: total,
+        amountPaid: amountToCollect,
         discountAmount,
         discountReason
       });
@@ -484,7 +498,9 @@ export function POSClient({
       setError(res.error);
       setLoading(false);
     } else {
-      const changeAmount = paymentMethod === "cash" ? (Number(cashReceived) - total) : 0;
+      const changeAmount = paymentMode !== "credit" && paymentMethod === "cash"
+        ? Math.max(0, Number(cashReceived) - amountToCollect)
+        : 0;
       const refNumber = res.referenceNumber || "";
       const branchObj = branches.find(b => b.id === selectedBranch);
 
@@ -517,7 +533,7 @@ export function POSClient({
         totalAmount: total,
         paymentMethod,
         paymentReference: trimmedPaymentRef,
-        amountPaid: total,
+        amountPaid: amountToCollect,
         change: changeAmount > 0 ? changeAmount : 0,
         verificationUrl: typeof window !== "undefined" ? `${window.location.origin}/verify/${refNumber}` : undefined,
       };
@@ -526,7 +542,8 @@ export function POSClient({
 
       setSuccessData({
         referenceNumber: refNumber,
-        totalPaid: total,
+        totalPaid: amountToCollect,
+        remainingBalance: Math.max(0, total - amountToCollect),
         paymentMethod,
         paymentReference: trimmedPaymentRef,
         change: changeAmount > 0 ? changeAmount : 0,
@@ -562,6 +579,8 @@ export function POSClient({
 
   const resetPOS = () => {
     setCart([]);
+    setPaymentMode("full");
+    setPartialPaymentAmount("");
     setCustomerName("");
     setCustomerPhone("");
     setClientClassification("walk-in");
@@ -615,6 +634,12 @@ export function POSClient({
               <span className="text-ink-soft">Total Paid</span>
               <span className="font-medium text-ink text-lg">₱{successData.totalPaid.toLocaleString()}</span>
             </div>
+            {successData.remainingBalance > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-line border-dashed">
+                <span className="text-ink-soft">Outstanding Balance</span>
+                <span className="font-semibold text-amber-700">₱{successData.remainingBalance.toLocaleString()}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center py-2 border-b border-line border-dashed">
               <span className="text-ink-soft">Payment Method</span>
               <span className="font-medium text-ink">{getPaymentMethodLabel(successData.paymentMethod)}</span>
@@ -693,7 +718,12 @@ export function POSClient({
 
   const renderPaymentModal = () => {
     if (!showPaymentModal) return null;
-    const change = Number(cashReceived) - total;
+    const amountToCollect = mode === "retail" || paymentMode === "full"
+      ? total
+      : paymentMode === "credit"
+        ? 0
+        : Number(partialPaymentAmount) || 0;
+    const change = Number(cashReceived) - amountToCollect;
     const isCashSufficient = paymentMethod === "cash" ? change >= 0 : true;
     
     return (
@@ -788,6 +818,31 @@ export function POSClient({
                 </span>
               </div>
               <div className="grid grid-cols-2 xs:grid-cols-4 gap-1.5">
+                {mode === "walkin" && (
+                  <div className="mb-4 space-y-3">
+                    <label className="block text-xs font-semibold text-ink-soft">
+                      Payment Type
+                      <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value as "full" | "partial" | "credit")} className="mt-1 block w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
+                        <option value="full">Full Payment</option>
+                        <option value="partial">Partial Payment / Down Payment</option>
+                        <option value="credit">Unpaid / Credit (authorized staff only)</option>
+                      </select>
+                    </label>
+                    {paymentMode === "partial" && (
+                      <label className="block text-xs font-semibold text-ink-soft">
+                        Down Payment (₱)
+                        <input type="number" min="0.01" step="0.01" max={Math.max(0, total - 0.01)} value={partialPaymentAmount} onChange={(e) => setPartialPaymentAmount(e.target.value)} placeholder="Enter amount collected" className="mt-1 block w-full rounded-xl border border-line px-3 py-2 text-sm text-ink" />
+                      </label>
+                    )}
+                    {paymentMode === "credit" && <p className="text-xs text-amber-700">Credit checkout requires manager or administrator permission.</p>}
+                    <div className="rounded-xl bg-pale p-3 text-xs text-ink">
+                      <p className="flex justify-between"><span>Transaction total</span><strong>₱{total.toLocaleString("en-PH")}</strong></p>
+                      <p className="mt-1 flex justify-between"><span>Collected now</span><strong>₱{amountToCollect.toLocaleString("en-PH")}</strong></p>
+                      <p className="mt-1 flex justify-between"><span>Remaining balance</span><strong>₱{Math.max(0, total - amountToCollect).toLocaleString("en-PH")}</strong></p>
+                    </div>
+                  </div>
+                )}
+
                 {PAYMENT_METHOD_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const active = paymentMethod === opt.id;

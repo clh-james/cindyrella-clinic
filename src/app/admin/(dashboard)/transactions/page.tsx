@@ -7,7 +7,7 @@ export default async function TransactionsPage() {
   const supabase = await createClient();
 
   // Fetch retail sales, appointments with handler & treatments, and active staff
-  const [{ data: sales }, { data: appointments }, { data: staffList }, { data: customerPackages }] = await Promise.all([
+  const [{ data: sales }, { data: appointments }, { data: staffList }, { data: receivables }] = await Promise.all([
     supabase
       .from("pos_sales")
       .select("*, customers(first_name, last_name), pos_sale_items(quantity, inventory_items(name))")
@@ -16,7 +16,7 @@ export default async function TransactionsPage() {
     supabase
       .from("appointments")
       .select("*, customers(first_name, last_name), treatments(name), staff:handled_by(id, full_name)")
-      .in("payment_status", ["paid", "voided", "refunded"])
+      .in("payment_status", ["paid", "partially_paid", "voided", "refunded"])
       .order("appointment_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(100),
@@ -26,8 +26,8 @@ export default async function TransactionsPage() {
       .eq("is_active", true)
       .order("full_name"),
     supabase
-      .from("customer_packages")
-      .select("id, customer_id, package_name, price_paid, notes, created_at")
+      .from("customer_receivable_balances")
+      .select("id, appointment_id, payment_status, original_amount, total_paid, outstanding_balance")
       .order("created_at", { ascending: false }),
   ]);
 
@@ -47,7 +47,7 @@ export default async function TransactionsPage() {
       sales={sales || []} 
       appointments={appointments || []} 
       staffList={formattedStaffList}
-      customerPackages={customerPackages || []}
+      receivables={receivables || []}
     />
   );
 }

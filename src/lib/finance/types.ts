@@ -19,6 +19,7 @@ export interface RevenueBreakdown {
   retailProductRevenue: number;    // POS retail merchandise
   packageRevenue: number;          // Treatment packages & upfront promos
   installmentCollections: number;  // Down payments & amortizations paid
+  accountsReceivableCollections: number; // Payments collected against existing A/R
   grossRevenue: number;
   discountsAndPromos: number;
   refundsAndReversals: number;
@@ -95,6 +96,7 @@ export interface CurrentAssets {
   accountsReceivable: {
     clientInstallmentsReceivable: number; // Remaining installment contract balances
     unpaidAppointmentsReceivable: number;// Invoiced/unpaid client bookings
+    customerReceivables: number;// Invoiced/unpaid client bookings
     totalAccountsReceivable: number;
   };
 

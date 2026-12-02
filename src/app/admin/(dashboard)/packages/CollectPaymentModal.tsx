@@ -29,6 +29,7 @@ export function CollectPaymentModal({
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentReference, setPaymentReference] = useState("");
   const [notes, setNotes] = useState("");
+  const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
   const [isPending, startTransition] = useTransition();
   const [receipt, setReceipt] = useState<{
     packageReference: string;
@@ -65,6 +66,7 @@ export function CollectPaymentModal({
         paymentMethod,
         paymentReference: paymentReference.trim() || undefined,
         notes: notes.trim() || undefined,
+        idempotencyKey,
       });
 
       if (res?.error) {

@@ -671,6 +671,7 @@ export function PackagesClient({
       {/* Modals */}
       {collectTarget && (
         <CollectPaymentModal
+          key={collectTarget.id}
           target={collectTarget}
           onClose={() => setCollectTarget(null)}
           onSuccess={() => router.refresh()}
