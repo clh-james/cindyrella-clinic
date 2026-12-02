@@ -6,6 +6,7 @@ import { voidTransaction } from "./actions";
 import { setAppointmentHandler } from "@/app/admin/actions";
 import { Search, ReceiptText, Ban, AlertTriangle, UserCheck, User, Loader2, Calendar, Filter, X, Printer } from "lucide-react";
 import toast from "react-hot-toast";
+import { parsePaymentPlanFromNotes } from "@/lib/packages/payment-helpers";
 
 const peso = (n: number) => `₱${n.toLocaleString("en-PH")}`;
 
@@ -51,11 +52,20 @@ function getMethodSearchString(method?: string): string {
 export function TransactionsClient({ 
   sales, 
   appointments,
-  staffList = []
+  staffList = [],
+  customerPackages = []
 }: { 
   sales: any[]; 
   appointments: any[];
   staffList?: { id: string; full_name: string; role?: string; branch_id?: string | null }[];
+  customerPackages?: {
+    id: string;
+    customer_id: string;
+    package_name: string;
+    price_paid: number;
+    notes?: string | null;
+    created_at: string;
+  }[];
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedMethod, setSelectedMethod] = useState("all");
@@ -70,6 +80,16 @@ export function TransactionsClient({
   const staffMap = useMemo(() => {
     return new Map(staffList.map((s) => [s.id, s.full_name]));
   }, [staffList]);
+
+  const customerPackageMap = useMemo(() => {
+    const map = new Map<string, typeof customerPackages>();
+    for (const pkg of customerPackages) {
+      const list = map.get(pkg.customer_id) || [];
+      list.push(pkg);
+      map.set(pkg.customer_id, list);
+    }
+    return map;
+  }, [customerPackages]);
 
   const getClassificationBadge = (c?: string) => {
     const norm = (c || "").toLowerCase();
@@ -201,6 +221,15 @@ export function TransactionsClient({
         }
         const { iso, search: dateSearch } = getDateSearchStrings(dateObj);
         const methodSearch = getMethodSearchString(a.payment_method);
+        const customerPackage = customerPackageMap.get(a.customer_id)?.[0];
+        const packagePlan = customerPackage
+          ? parsePaymentPlanFromNotes(
+              customerPackage.notes,
+              customerPackage.id,
+              Number(customerPackage.price_paid || 0),
+              customerPackage.created_at
+            )
+          : null;
 
         return {
           id: a.id,
@@ -217,11 +246,13 @@ export function TransactionsClient({
           dateISO: iso,
           dateSearch,
           status: a.payment_status,
-          customer: a.customers ? `${a.customers.first_name} ${a.customers.last_name}` : "Unknown"
+          customer: a.customers ? `${a.customers.first_name} ${a.customers.last_name}` : "Unknown",
+          customerId: a.customer_id,
+          packagePlan
         };
       })
     ].sort((a, b) => b.date.getTime() - a.date.getTime());
-  }, [sales, appointments, staffMap]);
+  }, [sales, appointments, staffMap, customerPackageMap]);
 
   const [txList, setTxList] = useState(initialCombined);
 
@@ -428,6 +459,21 @@ export function TransactionsClient({
                 </div>
                 <div className="font-mono text-sm font-bold text-ink">
                   {peso(t.amount)}
+                  {t.packagePlan && (
+                    <div className="mt-1 text-[10px] leading-tight text-right">
+                      <div className="text-emerald-700">
+                        Paid {peso(t.packagePlan.total_paid)} / {peso(t.packagePlan.total_price)}
+                      </div>
+                      {t.packagePlan.remaining_balance > 0 && (
+                        <div className="font-bold text-amber-700">
+                          Balance: {peso(t.packagePlan.remaining_balance)}
+                        </div>
+                      )}
+                      <div className="text-amber-700">
+                        {t.packagePlan.payment_status}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -603,7 +649,24 @@ export function TransactionsClient({
                     </td>
                     <td className="px-6 py-4 text-ink-soft capitalize">{t.type}</td>
                     <td className="px-6 py-4 text-ink-soft capitalize">{(t.method || "").replace(/_/g, " ")}</td>
-                    <td className="px-6 py-4 text-right font-bold text-ink">{peso(t.amount)}</td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="font-bold text-ink">{peso(t.amount)}</div>
+                      {t.packagePlan && (
+                        <div className="mt-1 space-y-0.5 text-[10px] leading-tight">
+                          <div className="font-bold text-emerald-700">
+                            Paid {peso(t.packagePlan.total_paid)} / {peso(t.packagePlan.total_price)}
+                          </div>
+                          {t.packagePlan.remaining_balance > 0 && (
+                            <div className="font-bold text-amber-700">
+                              Balance: {peso(t.packagePlan.remaining_balance)}
+                            </div>
+                          )}
+                          <div className="font-bold text-amber-700">
+                            {t.packagePlan.payment_status}
+                          </div>
+                        </div>
+                      )}
+                    </td>
                     <td className="px-6 py-4">
                       <span className={`px-2 py-1 rounded-md text-xs font-bold uppercase ${
                         t.status === 'completed' || t.status === 'paid' ? 'bg-green-100 text-green-700' :

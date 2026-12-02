@@ -7,7 +7,7 @@ export default async function TransactionsPage() {
   const supabase = await createClient();
 
   // Fetch retail sales, appointments with handler & treatments, and active staff
-  const [{ data: sales }, { data: appointments }, { data: staffList }] = await Promise.all([
+  const [{ data: sales }, { data: appointments }, { data: staffList }, { data: customerPackages }] = await Promise.all([
     supabase
       .from("pos_sales")
       .select("*, customers(first_name, last_name), pos_sale_items(quantity, inventory_items(name))")
@@ -25,6 +25,10 @@ export default async function TransactionsPage() {
       .select("id, full_name, branch_id, roles(name)")
       .eq("is_active", true)
       .order("full_name"),
+    supabase
+      .from("customer_packages")
+      .select("id, customer_id, package_name, price_paid, notes, created_at")
+      .order("created_at", { ascending: false }),
   ]);
 
   const formattedStaffList = (staffList ?? []).map((s: any) => {
@@ -43,6 +47,7 @@ export default async function TransactionsPage() {
       sales={sales || []} 
       appointments={appointments || []} 
       staffList={formattedStaffList}
+      customerPackages={customerPackages || []}
     />
   );
 }
