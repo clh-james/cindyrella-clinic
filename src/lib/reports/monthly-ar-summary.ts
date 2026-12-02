@@ -1,0 +1,108 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export interface MonthlyArSummary {
+  month: string; // YYYY-MM
+  accountsReceivable: number;
+  totalCollections: number;
+  previousMonthReceivablesCollected: number;
+  currentMonthReceivables: number;
+  totalOutstandingReceivables: number;
+  partiallyPaidCount: number;
+  unpaidCount: number;
+  fullyPaidCount: number;
+}
+
+export async function getMonthlyArSummary(
+  month: string,
+  branchId?: string | null
+): Promise<MonthlyArSummary> {
+  const supabase = createAdminClient();
+  const startDate = `${month}-01T00:00:00.000Z`;
+  const [y, m] = month.split("-").map(Number);
+  const nextMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  const endDate = `${nextMonth}-01T00:00:00.000Z`;
+
+  let recQuery = supabase
+    .from("customer_receivables")
+    .select("id, branch_id, original_amount, purchase_date, state");
+
+  if (branchId && branchId !== "all") {
+    recQuery = recQuery.eq("branch_id", branchId);
+  }
+
+  const { data: recRows } = await recQuery;
+  const receivables = recRows || [];
+
+  let payQuery = supabase
+    .from("customer_receivable_payments")
+    .select("receivable_id, amount, payment_date, branch_id");
+
+  if (branchId && branchId !== "all") {
+    payQuery = payQuery.eq("branch_id", branchId);
+  }
+
+  const { data: payRows } = await payQuery;
+  const payments = payRows || [];
+
+  const paidByRec = new Map<string, number>();
+  let totalCollections = 0;
+  let previousMonthReceivablesCollected = 0;
+
+  const recPurchaseMonth = new Map<string, string>();
+  for (const r of receivables) {
+    recPurchaseMonth.set(r.id, (r.purchase_date || "").slice(0, 7));
+  }
+
+  for (const p of payments) {
+    const amt = Number(p.amount || 0);
+    paidByRec.set(p.receivable_id, (paidByRec.get(p.receivable_id) || 0) + amt);
+
+    const pDate = p.payment_date || "";
+    if (pDate >= startDate && pDate < endDate) {
+      totalCollections += amt;
+      const origMonth = recPurchaseMonth.get(p.receivable_id) || "";
+      if (origMonth && origMonth < month) {
+        previousMonthReceivablesCollected += amt;
+      }
+    }
+  }
+
+  let currentMonthReceivables = 0;
+  let totalOutstandingReceivables = 0;
+  let partiallyPaidCount = 0;
+  let unpaidCount = 0;
+  let fullyPaidCount = 0;
+
+  for (const r of receivables) {
+    if (r.state === "cancelled") continue;
+    const orig = Number(r.original_amount || 0);
+    const paid = paidByRec.get(r.id) || 0;
+    const bal = Math.max(0, Math.round((orig - paid) * 100) / 100);
+    const rMonth = (r.purchase_date || "").slice(0, 7);
+
+    if (bal <= 0) {
+      if (rMonth === month) fullyPaidCount += 1;
+    } else if (paid > 0) {
+      if (rMonth === month) partiallyPaidCount += 1;
+    } else {
+      if (rMonth === month) unpaidCount += 1;
+    }
+
+    totalOutstandingReceivables += bal;
+    if (rMonth === month) {
+      currentMonthReceivables += bal;
+    }
+  }
+
+  return {
+    month,
+    accountsReceivable: Math.round(totalOutstandingReceivables * 100) / 100,
+    totalCollections: Math.round(totalCollections * 100) / 100,
+    previousMonthReceivablesCollected: Math.round(previousMonthReceivablesCollected * 100) / 100,
+    currentMonthReceivables: Math.round(currentMonthReceivables * 100) / 100,
+    totalOutstandingReceivables: Math.round(totalOutstandingReceivables * 100) / 100,
+    partiallyPaidCount,
+    unpaidCount,
+    fullyPaidCount,
+  };
+}
