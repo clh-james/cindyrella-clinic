@@ -521,6 +521,29 @@ export async function getCompleteClientFile(
       date_range: filters?.fromDate || filters?.toDate ? { from: filters.fromDate, to: filters.toDate } : undefined,
     });
 
+    // 9b. Include active Accounts Receivable (customer_receivables) balances in Customer Profile Outstanding
+    try {
+      let arQuery = supabase
+        .from("customer_receivables")
+        .select("remaining_balance, payment_status")
+        .eq("customer_id", customerId)
+        .gt("remaining_balance", 0);
+      if (filters?.branchId && filters.branchId !== "all") {
+        arQuery = arQuery.eq("branch_id", filters.branchId);
+      }
+      const { data: arRows } = await arQuery;
+      const arOutstanding = (arRows || [])
+        .filter((r: { payment_status?: string }) => r.payment_status !== "CANCELLED" && r.payment_status !== "FULLY PAID")
+        .reduce((sum: number, r: { remaining_balance?: number }) => sum + Number(r.remaining_balance || 0), 0);
+      if (arOutstanding > 0) {
+        completeFile.summary.total_outstanding_balance = roundCurrency(
+          Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
+        );
+      }
+    } catch {
+      // ignore if table not present
+    }
+
     // 10. Audit Log (View Record)
     await supabase.from("client_audit_logs").insert({
       action: "CLIENT_HISTORY_VIEWED",
