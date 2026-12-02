@@ -525,16 +525,20 @@ export async function getCompleteClientFile(
     try {
       let arQuery = supabase
         .from("customer_receivables")
-        .select("remaining_balance, payment_status")
+        .select("outstanding_balance, original_amount, amount_paid, status")
         .eq("customer_id", customerId)
-        .gt("remaining_balance", 0);
+        .gt("outstanding_balance", 0);
       if (filters?.branchId && filters.branchId !== "all") {
         arQuery = arQuery.eq("branch_id", filters.branchId);
       }
       const { data: arRows } = await arQuery;
-      const arOutstanding = (arRows || [])
-        .filter((r: { payment_status?: string }) => r.payment_status !== "CANCELLED" && r.payment_status !== "FULLY PAID")
-        .reduce((sum: number, r: { remaining_balance?: number }) => sum + Number(r.remaining_balance || 0), 0);
+      const activeAr = (arRows || []).filter(
+        (r: { status?: string }) => r.status !== "CANCELLED" && r.status !== "FULLY PAID"
+      );
+      const arOutstanding = activeAr.reduce(
+        (sum: number, r: { outstanding_balance?: number }) => sum + Number(r.outstanding_balance || 0),
+        0
+      );
       if (arOutstanding > 0) {
         completeFile.summary.total_outstanding_balance = roundCurrency(
           Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
