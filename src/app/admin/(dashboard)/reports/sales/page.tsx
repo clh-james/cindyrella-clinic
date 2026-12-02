@@ -1,6 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { generateMonthlySalesReport } from "@/lib/reports/monthly-sales-engine";
+import { getMonthlyArSummary } from "@/lib/reports/monthly-ar-summary";
 import { MonthlySalesReportClient } from "./MonthlySalesReportClient";
 
 export const metadata = {
@@ -39,15 +40,20 @@ export default async function MonthlySalesReportPage({ searchParams }: PageProps
   const { data: branches } = await branchesQuery;
 
   // Generate monthly report
-  const reportData = await generateMonthlySalesReport(supabase, {
-    year: defaultYear,
-    month: defaultMonth,
-    branchId: selectedBranchId === "all" ? null : selectedBranchId,
-    searchQuery: resolvedParams.search,
-  });
+  const monthKey = `${defaultYear}-${String(defaultMonth).padStart(2, "0")}`;
+  const [reportData, arSummary] = await Promise.all([
+    generateMonthlySalesReport(supabase, {
+      year: defaultYear,
+      month: defaultMonth,
+      branchId: selectedBranchId === "all" ? null : selectedBranchId,
+      searchQuery: resolvedParams.search,
+    }),
+    getMonthlyArSummary(monthKey, selectedBranchId === "all" ? null : selectedBranchId),
+  ]);
 
   return (
     <MonthlySalesReportClient
+      arSummary={arSummary}
       initialData={reportData}
       branches={branches || []}
       currentBranchId={staff.branchId}

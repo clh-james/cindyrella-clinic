@@ -7,11 +7,13 @@ import {
   Calendar, CheckCircle2, AlertTriangle, ArrowUpDown, ChevronDown
 } from "lucide-react";
 import { MonthlySalesReportData } from "@/lib/reports/monthly-sales-engine";
+import { MonthlyArSummary } from "@/lib/reports/monthly-ar-summary";
 import { generateMonthlySalesExcel } from "@/lib/reports/monthly-sales-excel";
 import toast from "react-hot-toast";
 
 interface MonthlySalesReportClientProps {
   initialData: MonthlySalesReportData;
+  arSummary?: MonthlyArSummary;
   branches: { id: string; name: string }[];
   currentBranchId?: string | null;
   selectedYear: number;
@@ -29,6 +31,7 @@ const pesoBold = (n: number) => {
 
 export function MonthlySalesReportClient({
   initialData,
+  arSummary,
   branches,
   currentBranchId,
   selectedYear,
@@ -352,6 +355,54 @@ export function MonthlySalesReportClient({
               Accurate dynamic calculation using category totals and deposits across {summary.transactionCount} transactions.
             </p>
           </div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-1 rounded-full bg-pale text-[11px] font-semibold text-ink-soft">
+              Period: {new Date(selectedYear, selectedMonth - 1).toLocaleString("en-US", { month: "long", year: "numeric" })}
+            </span>
+          </div>
+        </div>
+
+        {/* Accounts Receivable & Collections Summary */}
+        {arSummary && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-line rounded-2xl p-4 shadow-xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">Total Collections (Month)</span>
+              <div className="text-lg font-extrabold font-mono text-emerald-700 mt-0.5">
+                {pesoBold(arSummary.totalCollections)}
+              </div>
+              <p className="text-[10px] text-ink-soft mt-0.5">
+                Prev. Month A/R Collected: {pesoBold(arSummary.previousMonthReceivablesCollected)}
+              </p>
+            </div>
+            <div className="bg-white border border-line rounded-2xl p-4 shadow-xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">Current Month Receivables</span>
+              <div className="text-lg font-extrabold font-mono text-amber-700 mt-0.5">
+                {pesoBold(arSummary.currentMonthReceivables)}
+              </div>
+              <p className="text-[10px] text-ink-soft mt-0.5">
+                Partially Paid: {arSummary.partiallyPaidCount} • Unpaid: {arSummary.unpaidCount}
+              </p>
+            </div>
+            <div className="bg-white border border-line rounded-2xl p-4 shadow-xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">Total Outstanding A/R</span>
+              <div className="text-lg font-extrabold font-mono text-rose-700 mt-0.5">
+                {pesoBold(arSummary.totalOutstandingReceivables)}
+              </div>
+              <p className="text-[10px] text-ink-soft mt-0.5">
+                All open receivables
+              </p>
+            </div>
+            <div className="bg-white border border-line rounded-2xl p-4 shadow-xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft">Fully Paid (Month)</span>
+              <div className="text-lg font-extrabold font-mono text-ink mt-0.5">
+                {arSummary.fullyPaidCount}
+              </div>
+              <p className="text-[10px] text-ink-soft mt-0.5">
+                Settled A/R accounts
+              </p>
+            </div>
+          </div>
+        )}
 
           <div className="flex items-center gap-2 text-xs">
             <span className="px-3 py-1.5 rounded-xl bg-pale border border-line font-bold text-ink">
