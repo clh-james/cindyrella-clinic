@@ -541,15 +541,18 @@ export async function getCompleteClientFile(
           .in("receivable_id", recIds);
         const totalOrig = openRecs.reduce((s: number, r: { original_amount?: number }) => s + Number(r.original_amount || 0), 0);
         const totalPaidAr = (payRows || [])
-          .filter((p: { status?: string }) => !p.status || p.status === "completed")
+          .filter((p: { status?: string }) => !p.status || (p.status !== "voided" && p.status !== "reversed" && p.status !== "refunded"))
           .reduce((s: number, p: { amount?: number }) => s + Number(p.amount || 0), 0);
         const arOutstanding = Math.max(0, totalOrig - totalPaidAr);
-        if (arOutstanding > 0) {
+        if (arOutstanding > 0 || totalPaidAr > 0) {
           completeFile.summary.total_outstanding_balance = roundCurrency(
             Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
           );
           completeFile.summary.total_contract_value = roundCurrency(
             Number(completeFile.summary.total_contract_value || 0) + totalOrig
+          );
+          completeFile.summary.total_paid_installments = roundCurrency(
+            Number(completeFile.summary.total_paid_installments || 0) + totalPaidAr
           );
         }
       }
