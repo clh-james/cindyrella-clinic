@@ -521,28 +521,40 @@ export async function getCompleteClientFile(
       date_range: filters?.fromDate || filters?.toDate ? { from: filters.fromDate, to: filters.toDate } : undefined,
     });
 
-    // 9b. Include active Accounts Receivable (customer_receivables) balances in Customer Profile Outstanding
+    // 9b. Include active Accounts Receivable (customer_receivables) balances in Customer Profile
     try {
       let arQuery = supabase
         .from("customer_receivables")
-        .select("outstanding_balance, original_amount, amount_paid, status")
+        .select("id, original_amount, state")
         .eq("customer_id", customerId)
-        .gt("outstanding_balance", 0);
+        .eq("state", "open");
       if (filters?.branchId && filters.branchId !== "all") {
         arQuery = arQuery.eq("branch_id", filters.branchId);
       }
       const { data: arRows } = await arQuery;
-      const activeAr = (arRows || []).filter(
-        (r: { status?: string }) => r.status !== "CANCELLED" && r.status !== "FULLY PAID"
-      );
-      const arOutstanding = activeAr.reduce(
-        (sum: number, r: { outstanding_balance?: number }) => sum + Number(r.outstanding_balance || 0),
-        0
-      );
-      if (arOutstanding > 0) {
-        completeFile.summary.total_outstanding_balance = roundCurrency(
-          Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
-        );
+      const openRecs = arRows || [];
+      if (openRecs.length > 0) {
+        const recIds = openRecs.map((r: { id: string }) => r.id);
+        const { data: payRows } = await supabase
+          .from("customer_receivable_payments")
+          .select("receivable_id, amount, status")
+          .in("receivable_id", recIds);
+        const totalOrig = openRecs.reduce((s: number, r: { original_amount?: number }) => s + Number(r.original_amount || 0), 0);
+        const totalPaidAr = (payRows || [])
+          .filter((p: { status?: string }) => !p.status || p.status === "completed")
+          .reduce((s: number, p: { amount?: number }) => s + Number(p.amount || 0), 0);
+        const arOutstanding = Math.max(0, totalOrig - totalPaidAr);
+        if (arOutstanding > 0) {
+          completeFile.summary.total_outstanding_balance = roundCurrency(
+            Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
+          );
+          completeFile.summary.total_contract_value = roundCurrency(
+            Number(completeFile.summary.total_contract_value || 0) + totalOrig
+          );
+          completeFile.summary.total_paid_amount = roundCurrency(
+            Number(completeFile.summary.total_paid_amount || 0) + totalPaidAr
+          );
+        }
       }
     } catch {
       // ignore if table not present
