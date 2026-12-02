@@ -170,5 +170,19 @@ export async function adjustReceivable(input: {
 
   revalidatePath("/admin/accounts-receivable");
   revalidatePath("/admin/reports/financials");
+  revalidatePath("/admin/reports/sales");
+  revalidatePath("/admin/transactions");
+  revalidatePath("/admin/packages");
   return { success: true };
+}
+
+export async function getFinancialReconciliationAction(branchId?: string | null) {
+  const { runFinancialReconciliation } = await import("@/lib/reports/financial-reconciliation");
+  const { requireStaff } = await import("@/lib/auth");
+  const staff = await requireStaff();
+  const effectiveBranch =
+    staff.role === "super_admin" || staff.role === "admin"
+      ? branchId || "all"
+      : staff.branchId || branchId || "all";
+  return runFinancialReconciliation(effectiveBranch);
 }
