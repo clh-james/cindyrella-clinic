@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import {
   PackageOpen, Sparkles, Plus, Search, Filter, Calendar, User,
   CheckCircle2, Clock, AlertCircle, ArrowUpRight, Check,
@@ -32,6 +33,7 @@ export function PackagesClient({
   staffList: { id: string; full_name: string; role?: string }[];
   currentBranchId?: string | null;
 }) {
+  const router = useRouter();
   const [packages, setPackages] = useState<CustomerPackage[]>(initialPackages);
   const [activeTab, setActiveTab] = useState<"client_packages" | "redemptions" | "catalog">("client_packages");
 

@@ -178,7 +178,9 @@ export function TransactionsClient({
           dateISO: iso,
           dateSearch,
           status: s.status,
-          customer: s.customers ? `${s.customers.first_name} ${s.customers.last_name}` : "Walk-in"
+          customer: s.customers ? `${s.customers.first_name} ${s.customers.last_name}` : "Walk-in",
+          customerId: s.customer_id || null,
+          packagePlan: null
         };
       }),
       ...appointments.map(a => {
