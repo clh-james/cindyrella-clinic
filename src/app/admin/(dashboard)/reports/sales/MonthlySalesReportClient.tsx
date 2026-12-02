@@ -355,9 +355,12 @@ export function MonthlySalesReportClient({
               Accurate dynamic calculation using category totals and deposits across {summary.transactionCount} transactions.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-pale text-[11px] font-semibold text-ink-soft">
-              Period: {new Date(selectedYear, selectedMonth - 1).toLocaleString("en-US", { month: "long", year: "numeric" })}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="px-3 py-1.5 rounded-xl bg-pale border border-line font-bold text-ink">
+              Period: {summary.monthName} {summary.year}
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-royal/10 text-royal font-bold">
+              {summary.branchName}
             </span>
           </div>
         </div>
@@ -403,16 +406,6 @@ export function MonthlySalesReportClient({
             </div>
           </div>
         )}
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="px-3 py-1.5 rounded-xl bg-pale border border-line font-bold text-ink">
-              Period: {summary.monthName} {summary.year}
-            </span>
-            <span className="px-3 py-1.5 rounded-xl bg-royal/10 text-royal font-bold">
-              {summary.branchName}
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* DETAILED SALES TABLE (Exact Excel Grouped Headers Layout) */}
