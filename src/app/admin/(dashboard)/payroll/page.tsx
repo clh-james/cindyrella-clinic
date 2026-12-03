@@ -290,7 +290,27 @@ export default async function PayrollPage() {
       .limit(100);
 
     if (commData && commData.length > 0) {
-      commissions = commData as unknown as CommissionRecord[];
+      const apptIds = commData
+        .filter((c) => c.source_type === "appointment" && c.source_id)
+        .map((c) => c.source_id as string);
+
+      const clientByApptId = new Map<string, string>();
+      if (apptIds.length > 0) {
+        const { data: appts } = await supabase
+          .from("appointments")
+          .select("id, customers(first_name, last_name)")
+          .in("id", apptIds);
+        for (const a of appts || []) {
+          const cust = a.customers as unknown as { first_name?: string; last_name?: string } | null;
+          const fullName = cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "";
+          if (fullName) clientByApptId.set(a.id, fullName);
+        }
+      }
+
+      commissions = commData.map((c) => ({
+        ...c,
+        client_name: c.source_id ? clientByApptId.get(c.source_id) || null : null,
+      })) as unknown as CommissionRecord[];
     } else {
       // Starter commissions
       const today = new Date().toISOString().slice(0, 10);

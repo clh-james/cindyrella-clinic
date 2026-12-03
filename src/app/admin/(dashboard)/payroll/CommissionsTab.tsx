@@ -42,7 +42,8 @@ export function CommissionsTab({
       const staffMatch = c.staff?.full_name?.toLowerCase().includes(q);
       const itemMatch = c.item_name?.toLowerCase().includes(q);
       const refMatch = c.reference_number?.toLowerCase().includes(q);
-      if (!staffMatch && !itemMatch && !refMatch) return false;
+      const clientMatch = (c as { client_name?: string | null }).client_name?.toLowerCase().includes(q);
+      if (!staffMatch && !itemMatch && !refMatch && !clientMatch) return false;
     }
 
     if (statusFilter !== "all" && c.status !== statusFilter) return false;
@@ -261,6 +262,11 @@ export function CommissionsTab({
 
                     <td className="py-3.5 px-3">
                       <span className="font-semibold text-ink block">{c.item_name}</span>
+                      {(c as { client_name?: string | null }).client_name && (
+                        <span className="text-[11px] font-medium text-royal block">
+                          Client: {(c as { client_name?: string | null }).client_name}
+                        </span>
+                      )}
                       <span className="text-[10px] uppercase text-ink-soft">
                         {c.source_type.replace("_", " ")}
                       </span>
