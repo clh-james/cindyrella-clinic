@@ -86,8 +86,8 @@ const NAVIGATION_GROUPS: NavGroup[] = [
     name: "PEOPLE",
     items: [
       { name: "Staff", href: "/admin/staff", icon: UserRoundCog, permission: "staff.view" },
-      { name: "Daily Earnings", href: "/admin/commissions/my", icon: Coins },
-      { name: "Payslips", href: "/admin/payroll/my", icon: WalletCards },
+      { name: "Daily Earnings", href: "/admin/commissions/my", icon: Coins, permission: "dashboard.view" },
+      { name: "Payslips", href: "/admin/payroll/my", icon: WalletCards, permission: "dashboard.view" },
       { name: "Staff Attendance", href: "/admin/attendance/clock", icon: Clock, permission: "attendance.self_record" },
       { name: "Daily Attendance", href: "/admin/attendance", icon: CalendarCheck, permission: "attendance.view" },
       { name: "Login Activity", href: "/admin/security/logins", icon: Activity, permission: "security.view_login_activity" },
