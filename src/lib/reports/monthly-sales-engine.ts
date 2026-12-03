@@ -134,7 +134,7 @@ export async function generateMonthlySalesReport(
     `)
     .gte("appointment_date", filterStart)
     .lte("appointment_date", filterEnd)
-    .in("payment_status", ["paid"])
+    .in("payment_status", ["paid", "partially_paid"])
     .order("appointment_date", { ascending: true })
     .order("reference_number", { ascending: true });
 
