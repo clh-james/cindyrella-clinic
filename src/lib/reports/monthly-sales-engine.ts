@@ -118,6 +118,7 @@ export async function generateMonthlySalesReport(
       appointment_date,
       appointment_time,
       amount_due,
+      amount_paid,
       payment_status,
       payment_method,
       status,
@@ -180,11 +181,17 @@ export async function generateMonthlySalesReport(
     const items = parseItemsFromNotes(a.notes);
     const classification = (a.client_classification || "walk-in").toLowerCase();
     const isWalkin = classification === "walk-in";
-    const amount = Number(a.amount_due || 0);
+    const amount =
+      a.amount_paid != null && (Number(a.amount_paid) > 0 || a.payment_status === "partially_paid")
+        ? Number(a.amount_paid)
+        : Number(a.amount_due || 0);
 
-    // Advance deposit detection (e.g. Razoul Masulot ₱2,000)
+    // Advance deposit detection (e.g. [Deposit:2000] or Razoul Masulot ₱2,000)
     let deposit = 0;
-    if (
+    const depMatch = a.notes ? String(a.notes).match(/\[Deposit:(\d+(?:\.\d+)?)\]/i) : null;
+    if (depMatch) {
+      deposit = Number(depMatch[1]);
+    } else if (
       (a.notes && (a.notes.includes("2K DP") || a.notes.includes("AdvanceDeposit"))) ||
       (a.discount_reason && a.discount_reason.toUpperCase().includes("2K DP"))
     ) {
