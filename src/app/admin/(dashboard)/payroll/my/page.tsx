@@ -23,9 +23,7 @@ export default async function MyPayrollPage() {
         : Promise.resolve({ data: null }),
       supabase
         .from("payroll_items")
-        .select(
-          "id, payroll_run_id, days_worked, basic_pay, overtime_pay, commission_pay, allowances, bonuses, gross_pay, total_deductions, net_pay, earnings_breakdown, deductions_breakdown, payment_status, created_at, payroll_runs(run_number, period_start, period_end, pay_date, status)"
-        )
+        .select("*, payroll_runs(run_number, period_start, period_end, pay_date, status)")
         .eq("employee_id", staff.id)
         .order("created_at", { ascending: false })
         .limit(50),
