@@ -24,7 +24,8 @@ export async function getMonthlyArSummary(
 
   let recQuery = supabase
     .from("customer_receivables")
-    .select("id, branch_id, original_amount, purchase_date, state");
+    .select("id, branch_id, original_amount, purchase_date, state")
+    .lt("purchase_date", endDate);
 
   if (branchId && branchId !== "all") {
     recQuery = recQuery.eq("branch_id", branchId);
@@ -35,7 +36,8 @@ export async function getMonthlyArSummary(
 
   let payQuery = supabase
     .from("customer_receivable_payments")
-    .select("receivable_id, amount, payment_date, branch_id");
+    .select("receivable_id, amount, payment_date, branch_id")
+    .lt("payment_date", endDate);
 
   if (branchId && branchId !== "all") {
     payQuery = payQuery.eq("branch_id", branchId);
