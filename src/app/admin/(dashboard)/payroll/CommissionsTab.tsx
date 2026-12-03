@@ -33,6 +33,8 @@ export function CommissionsTab({
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   const filteredCommissions = commissions.filter((c) => {
     if (searchTerm) {
@@ -46,6 +48,10 @@ export function CommissionsTab({
     if (statusFilter !== "all" && c.status !== statusFilter) return false;
     if (sourceFilter !== "all" && c.source_type !== sourceFilter) return false;
     if (branchFilter !== "all" && c.branch_id !== branchFilter) return false;
+
+    const earned = (c.date_earned || "").slice(0, 10);
+    if (startDate && earned < startDate) return false;
+    if (endDate && earned > endDate) return false;
 
     return true;
   });
@@ -183,6 +189,35 @@ export function CommissionsTab({
             <option value="pos_sale">POS Retail</option>
             <option value="manual_service">Special Procedure</option>
           </select>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            title="Start Date"
+            className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs text-ink focus:border-royal focus:outline-hidden"
+          />
+          <span className="text-xs text-ink-soft">to</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            title="End Date"
+            className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs text-ink focus:border-royal focus:outline-hidden"
+          />
+          {(startDate || endDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStartDate("");
+                setEndDate("");
+              }}
+              className="rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-semibold text-ink-soft hover:bg-pale"
+            >
+              Reset
+            </button>
+          )}
         </div>
       </div>
 
