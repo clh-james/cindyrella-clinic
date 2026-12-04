@@ -176,8 +176,7 @@ export function AccountsReceivableClient({
   const totalAR = outstanding.reduce((sum, r) => sum + Number(r.original_amount), 0);
   const paymentIds = new Set(reversals.map((r) => r.payment_id));
   const filteredPayments = payments.filter((payment) => {
-    const receivable = receivables.find((r) => r.id === payment.receivable_id);
-    return !!receivable && filtered.some((r) => r.id === receivable.id);
+    return outstanding.some((r) => r.id === payment.receivable_id);
   });
   const totalCollections = filteredPayments
     .filter((payment) => !paymentIds.has(payment.id))
