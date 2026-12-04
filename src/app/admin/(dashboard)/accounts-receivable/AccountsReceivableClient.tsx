@@ -331,7 +331,7 @@ export function AccountsReceivableClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filtered.map((r) => (
+                {(statusFilter === "FULLY PAID" ? filtered : outstanding).map((r) => (
                   <tr key={r.id} className="hover:bg-pale/40">
                     <td className="px-4 py-3"><strong>{r.first_name} {r.last_name}</strong><div className="text-ink-soft">{r.phone || "No phone"} · {r.customer_id.slice(0, 8)}</div></td>
                     <td className="px-4 py-3"><strong>{r.original_reference}</strong><div className="max-w-64 truncate text-ink-soft" title={r.description}>{r.description}</div></td>
