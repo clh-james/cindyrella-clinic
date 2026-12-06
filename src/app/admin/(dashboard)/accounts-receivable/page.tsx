@@ -38,7 +38,7 @@ export default async function AccountsReceivablePage() {
     paymentsQuery = paymentsQuery.eq("branch_id", staff.branchId);
   }
 
-  const [{ data: receivables, error: receivableError }, { data: payments, error: paymentError }, { data: branches, error: branchError }] = await Promise.all([
+  const [{ data: rawReceivables, error: receivableError }, { data: rawPayments, error: paymentError }, { data: branches, error: branchError }] = await Promise.all([
     receivablesQuery,
     paymentsQuery,
     supabase.from("branches").select("id, name").eq("is_active", true).order("name"),
@@ -46,6 +46,13 @@ export default async function AccountsReceivablePage() {
   if (receivableError) throw new Error(`Failed to load A/R records: ${receivableError.message}`);
   if (paymentError) throw new Error(`Failed to load A/R payments: ${paymentError.message}`);
   if (branchError) throw new Error(`Failed to load branches: ${branchError.message}`);
+
+  // Exclude fully-paid standalone package imports (e.g. Lagrama) from A/R ledger & payment history
+  const receivables = (rawReceivables || []).filter(
+    (r) => r.source_type !== "customer_package" && !r.customer_package_id
+  );
+  const validReceivableIds = new Set(receivables.map((r) => r.id));
+  const payments = (rawPayments || []).filter((p) => validReceivableIds.has(p.receivable_id));
 
   const paymentIds = (payments || []).map((payment) => payment.id);
   const { data: reversals, error: reversalError } = paymentIds.length
