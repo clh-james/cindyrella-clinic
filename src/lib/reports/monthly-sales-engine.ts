@@ -322,11 +322,14 @@ export async function generateMonthlySalesReport(
   }
 
   // Also include standalone customer_packages sold in this month (not linked to an existing appointment)
+  const pkgStartStr = `${year}-${String(month).padStart(2, "0")}-01`;
+  const pkgLastDay = new Date(year, month, 0).getDate();
+  const pkgEndStr = `${year}-${String(month).padStart(2, "0")}-${String(pkgLastDay).padStart(2, "0")}`;
   let pkgQuery = supabase
     .from("customer_packages")
     .select("id, package_name, price_paid, start_date, branch_id, notes, customers(first_name, last_name)")
-    .gte("start_date", startDate)
-    .lte("start_date", endDate);
+    .gte("start_date", pkgStartStr)
+    .lte("start_date", pkgEndStr);
   if (branchId && branchId !== "all") {
     pkgQuery = pkgQuery.eq("branch_id", branchId);
   }
