@@ -321,7 +321,8 @@ export async function generateMonthlySalesReport(
     grandTotalSales += rowTotal;
   }
 
-  // Also include standalone customer_packages sold in this month (not linked to an existing appointment)
+  // Also include standalone customer_packages sold in this month (not linked to an existing appointment), starting Dec 2026
+  if (year > 2026 || (year === 2026 && month >= 12)) {
   const pkgStartStr = `${year}-${String(month).padStart(2, "0")}-01`;
   const pkgLastDay = new Date(year, month, 0).getDate();
   const pkgEndStr = `${year}-${String(month).padStart(2, "0")}-${String(pkgLastDay).padStart(2, "0")}`;
@@ -374,6 +375,7 @@ export async function generateMonthlySalesReport(
     });
     totalOthers += paid;
     grandTotalSales += paid;
+  }
   }
 
   // Double check reconciliation
