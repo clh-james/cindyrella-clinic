@@ -351,12 +351,9 @@ export async function generateMonthlySalesReport(
         continue;
       }
     }
-    const d = new Date(`${pkg.start_date}T00:00:00`);
-    const dateLabel = `${d.getDate()}-${d.toLocaleString("en-US", { month: "short" })}`;
     rows.push({
       id: `pkg-${pkg.id}`,
       date: pkg.start_date,
-      dateLabel,
       referenceNumber: pkgRef,
       clientName,
       servicesAvailed: pkg.package_name || "Package",
