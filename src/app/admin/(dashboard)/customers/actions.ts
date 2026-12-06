@@ -543,7 +543,7 @@ export async function getCompleteClientFile(
         const totalPaidAr = (payRows || [])
           .reduce((s: number, p: { amount?: number }) => s + Number(p.amount || 0), 0);
         const arOutstanding = Math.max(0, totalOrig - totalPaidAr);
-        if (arOutstanding > 0 || totalPaidAr > 0) {
+        if (arOutstanding > 0) {
           completeFile.summary.total_outstanding_balance = roundCurrency(
             Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
           );
