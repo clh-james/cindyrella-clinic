@@ -429,7 +429,7 @@ export async function generateMonthlySalesReport(
         continue;
       }
     }
-    const isPenile = isPenileProcedure(desc);
+    const isPenile = /penile|girth|crown/i.test(desc);
     const isWalkin = (rec.client_classification || "walk-in").toLowerCase() === "walk-in";
     const penileMain = isPenile && !isWalkin ? paid : 0;
     const penileWalkin = isPenile && isWalkin ? paid : 0;
