@@ -173,7 +173,7 @@ export function AccountsReceivableClient({
 
   const outstanding = filtered.filter((r) => r.state === "open" && r.outstanding_balance > 0);
   const totalOutstanding = outstanding.reduce((sum, r) => sum + Number(r.outstanding_balance), 0);
-  const totalAR = outstanding.reduce((sum, r) => sum + Number(r.original_amount), 0);
+  const totalAR = totalOutstanding;
   const paymentIds = new Set(reversals.map((r) => r.payment_id));
   const filteredPayments = payments.filter((payment) => {
     return outstanding.some((r) => r.id === payment.receivable_id);
@@ -181,8 +181,13 @@ export function AccountsReceivableClient({
   const historyPayments = payments.filter((payment) => {
     return filtered.some((r) => r.id === payment.receivable_id);
   });
-  const totalCollections = filteredPayments
-    .filter((payment) => !paymentIds.has(payment.id))
+  const totalCollections = historyPayments
+    .filter((payment) => {
+      if (paymentIds.has(payment.id)) return false;
+      const rec = filtered.find((r) => r.id === payment.receivable_id);
+      if (!rec) return false;
+      return String(payment.payment_date || "").slice(0, 10) > String(rec.purchase_date || "").slice(0, 10);
+    })
     .reduce((sum, p) => sum + Number(p.amount), 0);
   const clientsWithBalance = new Set(outstanding.map((r) => r.customer_id)).size;
   const partiallyPaid = outstanding.filter((r) => r.payment_status === "PARTIALLY PAID").length;
