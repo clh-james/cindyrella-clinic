@@ -1,6 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { TransactionsClient } from "./TransactionsClient";
+import { parsePaymentPlanFromNotes } from "@/lib/packages/payment-helpers";
 
 export default async function TransactionsPage() {
   await requireStaff();
