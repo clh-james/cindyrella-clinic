@@ -179,6 +179,7 @@ export function AccountsReceivableClient({
     return outstanding.some((r) => r.id === payment.receivable_id);
   });
   const historyPayments = payments.filter((payment) => {
+    if (String(payment.payment_reference || "").startsWith("AR-IMPORT-")) return false;
     return filtered.some((r) => r.id === payment.receivable_id);
   });
   const totalCollections = historyPayments
