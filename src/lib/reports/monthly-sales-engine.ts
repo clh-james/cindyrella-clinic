@@ -161,14 +161,14 @@ export async function generateMonthlySalesReport(
   const pkgLastDay = new Date(year, month, 0).getDate();
   const pkgEndStr = `${year}-${String(month).padStart(2, "0")}-${String(pkgLastDay).padStart(2, "0")}`;
 
-  // Fetch receivable_payments made AFTER this month so later balance collections don't inflate earlier months
+  // Fetch customer_receivable_payments made AFTER this month so later balance collections don't inflate earlier months
   const laterPaymentsByApptId = new Map<string, number>();
   const { data: laterPayRows } = await supabase
-    .from("receivable_payments")
-    .select("amount, payment_date, receivables(appointment_id)")
-    .gt("payment_date", pkgEndStr);
+    .from("customer_receivable_payments")
+    .select("amount, payment_date, customer_receivables(appointment_id)")
+    .gt("payment_date", `${pkgEndStr}T23:59:59+08:00`);
   for (const lp of laterPayRows || []) {
-    const rec = lp.receivables as unknown as { appointment_id?: string | null } | null;
+    const rec = lp.customer_receivables as unknown as { appointment_id?: string | null } | null;
     if (rec?.appointment_id) {
       laterPaymentsByApptId.set(
         rec.appointment_id,
@@ -398,25 +398,26 @@ export async function generateMonthlySalesReport(
 
   // Include A/R balance payments collected during this month (e.g. Jumawan's ₱10k balance paid in Dec)
   const { data: arPayRows } = await supabase
-    .from("receivable_payments")
-    .select("id, amount, payment_date, receipt_number, receivables(id, branch_id, description, client_classification, customers(first_name, last_name))")
-    .gte("payment_date", pkgStartStr)
-    .lte("payment_date", pkgEndStr);
+    .from("customer_receivable_payments")
+    .select("id, amount, payment_date, payment_reference, customer_receivables(id, branch_id, description, customer_package_id, customers(first_name, last_name), appointments(client_classification))")
+    .gte("payment_date", `${pkgStartStr}T00:00:00+08:00`)
+    .lte("payment_date", `${pkgEndStr}T23:59:59+08:00`);
   for (const p of arPayRows || []) {
-    const rec = p.receivables as unknown as {
+    const rec = p.customer_receivables as unknown as {
       id?: string;
       branch_id?: string | null;
       description?: string | null;
-      client_classification?: string | null;
+      customer_package_id?: string | null;
       customers?: { first_name?: string; last_name?: string } | null;
+      appointments?: { client_classification?: string | null } | null;
     } | null;
-    if (!rec) continue;
+    if (!rec || rec.customer_package_id) continue;
     if (branchId && branchId !== "all" && rec.branch_id !== branchId) continue;
     const paid = Number(p.amount || 0);
     if (paid <= 0) continue;
     const cust = rec.customers;
     const clientName = cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "Client";
-    const ref = p.receipt_number || `AR-${String(p.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+    const ref = p.payment_reference || `AR-${String(p.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`;
     const desc = rec.description || "A/R Balance";
     const servicesAvailed = `${desc} (Balance Payment)`;
     if (searchQuery) {
@@ -430,14 +431,16 @@ export async function generateMonthlySalesReport(
       }
     }
     const isPenile = /penile|girth|crown/i.test(desc);
-    const isWalkin = (rec.client_classification || "walk-in").toLowerCase() === "walk-in";
+    const apptClass = rec.appointments?.client_classification || "walk-in";
+    const isWalkin = apptClass.toLowerCase() === "walk-in";
     const penileMain = isPenile && !isWalkin ? paid : 0;
     const penileWalkin = isPenile && isWalkin ? paid : 0;
     const others = !isPenile ? paid : 0;
+    const payDate = String(p.payment_date || "").slice(0, 10);
     rows.push({
       id: `arpay-${p.id}`,
-      date: p.payment_date,
-      dateFormatted: formatDateToShort(p.payment_date),
+      date: payDate,
+      dateFormatted: formatDateToShort(payDate),
       referenceNumber: ref,
       clientName,
       servicesAvailed,
@@ -446,7 +449,7 @@ export async function generateMonthlySalesReport(
       penileWalkinAmount: penileWalkin,
       othersAmount: others,
       totalSales: paid,
-      classification: rec.client_classification || "walk-in",
+      classification: apptClass,
     });
     totalPenileMain += penileMain;
     totalPenileWalkin += penileWalkin;
