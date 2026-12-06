@@ -354,13 +354,14 @@ export async function generateMonthlySalesReport(
     rows.push({
       id: `pkg-${pkg.id}`,
       date: pkg.start_date,
+      dateFormatted: formatDateToShort(pkg.start_date),
       referenceNumber: pkgRef,
       clientName,
       servicesAvailed: pkg.package_name || "Package",
       depositAmount: 0,
-      penileMain: 0,
-      penileWalkin: 0,
-      others: paid,
+      penileMainAmount: 0,
+      penileWalkinAmount: 0,
+      othersAmount: paid,
       totalSales: paid,
       classification: "package",
     });
