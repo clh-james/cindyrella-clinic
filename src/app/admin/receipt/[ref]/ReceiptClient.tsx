@@ -162,7 +162,10 @@ export function ReceiptClient({ type, data }: { type: "appointment" | "retail"; 
           totalAmount,
           paymentMethod,
           paymentReference: paymentReference || undefined,
-          amountPaid: totalAmount,
+          amountPaid:
+            data.amount_paid != null && (Number(data.amount_paid) > 0 || data.payment_status === "partially_paid")
+              ? Number(data.amount_paid)
+              : totalAmount,
           verificationUrl,
         },
         (percent) => {
@@ -369,14 +372,32 @@ export function ReceiptClient({ type, data }: { type: "appointment" | "retail"; 
                 <span className="font-mono">{paymentReference}</span>
               </div>
             )}
-            <div className="flex justify-between">
-              <span>Amount Paid:</span>
-              <span>₱{totalAmount.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between font-bold text-[10px] mt-1 pt-1 border-t border-black/20 print:border-black/50">
-              <span>STATUS:</span>
-              <span>PAID</span>
-            </div>
+            {(() => {
+              const effectiveAmountPaid =
+                data.amount_paid != null && (Number(data.amount_paid) > 0 || data.payment_status === "partially_paid")
+                  ? Number(data.amount_paid)
+                  : totalAmount;
+              const remainingBalance = Math.max(0, totalAmount - effectiveAmountPaid);
+              const displayStatus = remainingBalance > 0 ? "PARTIALLY PAID" : "PAID";
+              return (
+                <>
+                  <div className="flex justify-between">
+                    <span>Amount Paid:</span>
+                    <span>₱{effectiveAmountPaid.toLocaleString()}</span>
+                  </div>
+                  {remainingBalance > 0 && (
+                    <div className="flex justify-between text-amber-700 font-semibold">
+                      <span>Remaining Balance:</span>
+                      <span>₱{remainingBalance.toLocaleString()}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-bold text-[10px] mt-1 pt-1 border-t border-black/20 print:border-black/50">
+                    <span>STATUS:</span>
+                    <span>{displayStatus}</span>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* QR CODE & VERIFICATION */}
