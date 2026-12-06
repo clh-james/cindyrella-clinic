@@ -7,7 +7,7 @@ export default async function TransactionsPage() {
   const supabase = await createClient();
 
   // Fetch retail sales, appointments with handler & treatments, and active staff
-  const [{ data: sales }, { data: appointments }, { data: staffList }, { data: receivables }] = await Promise.all([
+  const [{ data: sales }, { data: appointments }, { data: staffList }, { data: receivables }, { data: packages }] = await Promise.all([
     supabase
       .from("pos_sales")
       .select("*, customers(first_name, last_name), pos_sale_items(quantity, inventory_items(name))")
@@ -29,7 +29,42 @@ export default async function TransactionsPage() {
       .from("customer_receivable_balances")
       .select("id, appointment_id, payment_status, original_amount, total_paid, outstanding_balance")
       .order("created_at", { ascending: false }),
+    supabase
+      .from("customer_packages")
+      .select("id, customer_id, package_name, price_paid, start_date, notes, created_at, customers(first_name, last_name)")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
+
+  const packageTransactions = (packages ?? [])
+    .filter((pkg: any) => !String(pkg.notes || "").includes("[LinkedTx:"))
+    .map((pkg: any) => {
+      const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
+      return {
+        id: `pkg-${pkg.id}`,
+        reference_number: plan.reference_number,
+        appointment_date: pkg.start_date || String(pkg.created_at || "").slice(0, 10),
+        appointment_time: "00:00:00",
+        amount_due: plan.total_price,
+        amount_paid: plan.total_paid,
+        payment_status:
+          plan.payment_status === "FULLY PAID"
+            ? "paid"
+            : plan.payment_status === "PARTIALLY PAID"
+            ? "partially_paid"
+            : "pending",
+        payment_method: plan.payments?.[0]?.payment_method || "cash",
+        customers: pkg.customers,
+        treatments: { name: pkg.package_name },
+        staff: null,
+        notes: pkg.notes,
+        created_at: pkg.created_at,
+      };
+    });
+
+  const combinedAppointments = [...(appointments || []), ...packageTransactions].sort((a: any, b: any) =>
+    String(b.created_at || b.appointment_date || "").localeCompare(String(a.created_at || a.appointment_date || ""))
+  );
 
   const formattedStaffList = (staffList ?? []).map((s: any) => {
     const rolesObj = s.roles;
@@ -45,7 +80,7 @@ export default async function TransactionsPage() {
   return (
     <TransactionsClient 
       sales={sales || []} 
-      appointments={appointments || []} 
+      appointments={combinedAppointments} 
       staffList={formattedStaffList}
       receivables={receivables || []}
     />
