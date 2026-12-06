@@ -157,6 +157,26 @@ export async function generateMonthlySalesReport(
 
   const rawList = appointments || [];
 
+  const pkgStartStr = `${year}-${String(month).padStart(2, "0")}-01`;
+  const pkgLastDay = new Date(year, month, 0).getDate();
+  const pkgEndStr = `${year}-${String(month).padStart(2, "0")}-${String(pkgLastDay).padStart(2, "0")}`;
+
+  // Fetch receivable_payments made AFTER this month so later balance collections don't inflate earlier months
+  const laterPaymentsByApptId = new Map<string, number>();
+  const { data: laterPayRows } = await supabase
+    .from("receivable_payments")
+    .select("amount, payment_date, receivables(appointment_id)")
+    .gt("payment_date", pkgEndStr);
+  for (const lp of laterPayRows || []) {
+    const rec = lp.receivables as unknown as { appointment_id?: string | null } | null;
+    if (rec?.appointment_id) {
+      laterPaymentsByApptId.set(
+        rec.appointment_id,
+        (laterPaymentsByApptId.get(rec.appointment_id) || 0) + Number(lp.amount || 0)
+      );
+    }
+  }
+
   const rows: MonthlySalesRow[] = [];
   let totalDeposits = 0;
   let totalPenileMain = 0;
@@ -181,10 +201,12 @@ export async function generateMonthlySalesReport(
     const items = parseItemsFromNotes(a.notes);
     const classification = (a.client_classification || "walk-in").toLowerCase();
     const isWalkin = classification === "walk-in";
-    const amount =
+    const rawAmount =
       a.amount_paid != null && (Number(a.amount_paid) > 0 || a.payment_status === "partially_paid")
         ? Number(a.amount_paid)
         : Number(a.amount_due || 0);
+    const laterPaid = laterPaymentsByApptId.get(a.id) || 0;
+    const amount = Math.max(0, rawAmount - laterPaid);
 
     // Advance deposit detection (e.g. [Deposit:2000] or Razoul Masulot ₱2,000)
     let deposit = 0;
@@ -321,11 +343,8 @@ export async function generateMonthlySalesReport(
     grandTotalSales += rowTotal;
   }
 
-  // Also include standalone customer_packages sold in this month (not linked to an existing appointment), starting Dec 2026
+  // Also include standalone customer_packages and A/R balance collections sold/paid in this month, starting Dec 2026
   if (year > 2026 || (year === 2026 && month >= 12)) {
-  const pkgStartStr = `${year}-${String(month).padStart(2, "0")}-01`;
-  const pkgLastDay = new Date(year, month, 0).getDate();
-  const pkgEndStr = `${year}-${String(month).padStart(2, "0")}-${String(pkgLastDay).padStart(2, "0")}`;
   let pkgQuery = supabase
     .from("customer_packages")
     .select("id, package_name, price_paid, start_date, branch_id, notes, customers(first_name, last_name)")
@@ -374,6 +393,64 @@ export async function generateMonthlySalesReport(
       classification: "package",
     });
     totalOthers += paid;
+    grandTotalSales += paid;
+  }
+
+  // Include A/R balance payments collected during this month (e.g. Jumawan's ₱10k balance paid in Dec)
+  const { data: arPayRows } = await supabase
+    .from("receivable_payments")
+    .select("id, amount, payment_date, receipt_number, receivables(id, branch_id, description, client_classification, customers(first_name, last_name))")
+    .gte("payment_date", pkgStartStr)
+    .lte("payment_date", pkgEndStr);
+  for (const p of arPayRows || []) {
+    const rec = p.receivables as unknown as {
+      id?: string;
+      branch_id?: string | null;
+      description?: string | null;
+      client_classification?: string | null;
+      customers?: { first_name?: string; last_name?: string } | null;
+    } | null;
+    if (!rec) continue;
+    if (branchId && branchId !== "all" && rec.branch_id !== branchId) continue;
+    const paid = Number(p.amount || 0);
+    if (paid <= 0) continue;
+    const cust = rec.customers;
+    const clientName = cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "Client";
+    const ref = p.receipt_number || `AR-${String(p.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+    const desc = rec.description || "A/R Balance";
+    const servicesAvailed = `${desc} (Balance Payment)`;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (
+        !clientName.toLowerCase().includes(q) &&
+        !servicesAvailed.toLowerCase().includes(q) &&
+        !ref.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+    }
+    const isPenile = isPenileProcedure(desc);
+    const isWalkin = (rec.client_classification || "walk-in").toLowerCase() === "walk-in";
+    const penileMain = isPenile && !isWalkin ? paid : 0;
+    const penileWalkin = isPenile && isWalkin ? paid : 0;
+    const others = !isPenile ? paid : 0;
+    rows.push({
+      id: `arpay-${p.id}`,
+      date: p.payment_date,
+      dateFormatted: formatDateToShort(p.payment_date),
+      referenceNumber: ref,
+      clientName,
+      servicesAvailed,
+      depositAmount: 0,
+      penileMainAmount: penileMain,
+      penileWalkinAmount: penileWalkin,
+      othersAmount: others,
+      totalSales: paid,
+      classification: rec.client_classification || "walk-in",
+    });
+    totalPenileMain += penileMain;
+    totalPenileWalkin += penileWalkin;
+    totalOthers += others;
     grandTotalSales += paid;
   }
   }
