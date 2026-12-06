@@ -178,6 +178,9 @@ export function AccountsReceivableClient({
   const filteredPayments = payments.filter((payment) => {
     return outstanding.some((r) => r.id === payment.receivable_id);
   });
+  const historyPayments = payments.filter((payment) => {
+    return filtered.some((r) => r.id === payment.receivable_id);
+  });
   const totalCollections = filteredPayments
     .filter((payment) => !paymentIds.has(payment.id))
     .reduce((sum, p) => sum + Number(p.amount), 0);
@@ -409,7 +412,7 @@ export function AccountsReceivableClient({
             <table className="w-full min-w-[800px] text-left text-xs">
               <thead className="bg-pale text-[10px] uppercase tracking-wide text-ink-soft"><tr><th className="px-4 py-3">Date / Receipt</th><th className="px-4 py-3">Customer / Transaction</th><th className="px-4 py-3">Cashier</th><th className="px-4 py-3">Method</th><th className="px-4 py-3 text-right">Payment</th><th className="px-4 py-3">Action</th></tr></thead>
               <tbody className="divide-y divide-line">
-                {filteredPayments.map((p) => {
+                {historyPayments.map((p) => {
                   const r = receivables.find((item) => item.id === p.receivable_id);
                   if (!r) return null;
                   const reversal = reversals.find((item) => item.payment_id === p.id);
