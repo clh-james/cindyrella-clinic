@@ -321,6 +321,53 @@ export async function generateMonthlySalesReport(
     grandTotalSales += rowTotal;
   }
 
+  // Also include standalone customer_packages sold in this month (not linked to an existing appointment)
+  let pkgQuery = supabase
+    .from("customer_packages")
+    .select("id, package_name, price_paid, start_date, branch_id, notes, customers(first_name, last_name)")
+    .gte("start_date", startDate)
+    .lte("start_date", endDate);
+  if (branchId && branchId !== "all") {
+    pkgQuery = pkgQuery.eq("branch_id", branchId);
+  }
+  const { data: pkgRows } = await pkgQuery;
+  for (const pkg of pkgRows || []) {
+    if (String(pkg.notes || "").includes("[LinkedTx:")) continue;
+    const paid = Number(pkg.price_paid || 0);
+    if (paid <= 0) continue;
+    const cust = pkg.customers as unknown as { first_name?: string; last_name?: string } | null;
+    const clientName = cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "Client";
+    const pkgRef = `PKG-${String(pkg.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (
+        !clientName.toLowerCase().includes(q) &&
+        !String(pkg.package_name || "").toLowerCase().includes(q) &&
+        !pkgRef.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+    }
+    const d = new Date(`${pkg.start_date}T00:00:00`);
+    const dateLabel = `${d.getDate()}-${d.toLocaleString("en-US", { month: "short" })}`;
+    rows.push({
+      id: `pkg-${pkg.id}`,
+      date: pkg.start_date,
+      dateLabel,
+      referenceNumber: pkgRef,
+      clientName,
+      servicesAvailed: pkg.package_name || "Package",
+      depositAmount: 0,
+      penileMain: 0,
+      penileWalkin: 0,
+      others: paid,
+      totalSales: paid,
+      classification: "package",
+    });
+    totalOthers += paid;
+    grandTotalSales += paid;
+  }
+
   // Double check reconciliation
   const calculatedGrand = totalDeposits + totalPenileMain + totalPenileWalkin + totalOthers;
   const isBalanced = Math.abs(calculatedGrand - grandTotalSales) <= 10; // Accounting for ₱10 Batenga POS adjustment
