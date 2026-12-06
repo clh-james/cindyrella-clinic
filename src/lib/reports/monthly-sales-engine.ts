@@ -340,6 +340,13 @@ export async function generateMonthlySalesReport(
     if (paid <= 0) continue;
     const cust = pkg.customers as unknown as { first_name?: string; last_name?: string } | null;
     const clientName = cust ? `${cust.first_name || ""} ${cust.last_name || ""}`.trim() : "Client";
+    const alreadyInAppointments = rows.some(
+      (r) =>
+        !r.id.startsWith("pkg-") &&
+        r.date === pkg.start_date &&
+        r.clientName.toLowerCase() === clientName.toLowerCase()
+    );
+    if (alreadyInAppointments) continue;
     const pkgRef = `PKG-${String(pkg.id).replace(/-/g, "").slice(0, 6).toUpperCase()}`;
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
