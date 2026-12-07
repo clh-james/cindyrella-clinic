@@ -1,6 +1,7 @@
 import { requireStaff } from "@/lib/auth";
 import { ReportsClient } from "./ReportsClient";
 import { createClient } from "@/lib/supabase/server";
+import { generateMonthlySalesReport } from "@/lib/reports/monthly-sales-engine";
 
 interface PageProps {
   searchParams?: Promise<{
@@ -47,6 +48,8 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     "July", "August", "September", "October", "November", "December"
   ];
 
+  const salesReport = await generateMonthlySalesReport(supabase, month, year, "all");
+
   return (
     <ReportsClient 
       appointments={appointmentsRes.data || []} 
@@ -55,6 +58,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       selectedMonth={month}
       selectedYear={year}
       monthName={monthNames[month - 1] || "Current Month"}
+      monthlyGrandTotal={salesReport.grandTotalSales}
     />
   );
 }

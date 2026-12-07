@@ -18,6 +18,7 @@ interface ReportsClientProps {
   selectedMonth?: number;
   selectedYear?: number;
   monthName?: string;
+  monthlyGrandTotal?: number;
 }
 
 export function ReportsClient({ 
@@ -27,15 +28,17 @@ export function ReportsClient({
   selectedMonth = new Date().getMonth() + 1,
   selectedYear = new Date().getFullYear(),
   monthName = "Current Month",
+  monthlyGrandTotal,
 }: ReportsClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   
   const stats = useMemo(() => {
     // 1. Revenue
-    const apptRevenue = appointments
+    const rawApptRevenue = appointments
       .filter(a => a.payment_status === "paid" && a.status !== "cancelled")
       .reduce((sum, a) => sum + (a.amount_due || 0), 0);
+    const apptRevenue = monthlyGrandTotal != null ? monthlyGrandTotal : rawApptRevenue;
       
     const retailRevenue = sales.reduce((sum, s) => sum + (s.total_amount || 0), 0);
     const totalRevenue = apptRevenue + retailRevenue;
