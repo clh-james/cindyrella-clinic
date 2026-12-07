@@ -60,6 +60,12 @@ export default async function TransactionsPage() {
         staff: null,
         notes: pkg.notes,
         created_at: pkg.created_at,
+        packagePlan: {
+          total_paid: plan.total_paid,
+          total_amount: plan.total_price,
+          remaining_balance: Math.max(0, plan.total_price - plan.total_paid),
+          payment_status: plan.payment_status,
+        },
       };
     });
 
