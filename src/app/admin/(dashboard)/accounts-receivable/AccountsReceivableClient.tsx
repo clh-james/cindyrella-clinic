@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { Banknote, Clock3, FileClock, Search, WalletCards } from "lucide-react";
+import { Banknote, Clock3, Download, Eye, FileClock, Printer, RefreshCw, Search, WalletCards } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   adjustReceivable,
@@ -263,11 +263,58 @@ export function AccountsReceivableClient({
     });
   };
 
+  const exportPaymentsCsv = () => {
+    const headers = ["Date", "Receipt", "Customer", "Transaction Ref", "Package / Service", "Cashier", "Method", "Amount"];
+    const csvRows = historyPayments.map((p) => {
+      const r = receivables.find((item) => item.id === p.receivable_id);
+      return [
+        new Date(p.payment_date).toLocaleString("en-PH"),
+        p.payment_reference,
+        r ? `${r.first_name} ${r.last_name}` : "",
+        r?.original_reference || "",
+        r?.description || "",
+        p.cashier_name,
+        p.payment_method,
+        String(p.amount),
+      ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",");
+    });
+    const blob = new Blob([[headers.join(","), ...csvRows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ar-payment-history-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="font-serif text-2xl font-bold text-ink">Accounts Receivable</h1>
-        <p className="mt-1 text-sm text-ink-soft">Track customer balances, collect payments, and review aging.</p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="font-serif text-2xl font-bold text-ink">Accounts Receivable</h1>
+            <span className="rounded-full border border-royal/20 bg-royal/5 px-2.5 py-0.5 text-[11px] font-semibold text-royal">
+              {branch === "all" ? "All Branches" : branches.find((b) => b.id === branch)?.name || "Branch"}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-ink-soft">Track customer balances, collect payments, and review aging.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={exportPaymentsCsv}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-pale"
+          >
+            <Download size={14} /> Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-pale"
+          >
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </header>
 
       <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Accounts receivable sections">
@@ -415,20 +462,80 @@ export function AccountsReceivableClient({
 
       {activeTab === "Payment History" && (
         <section className="overflow-hidden rounded-2xl border border-line bg-white">
-          <div className="border-b border-line px-4 py-3"><h2 className="font-semibold">Payment History</h2></div>
-          <div className="overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+            <h2 className="font-semibold">Payment History</h2>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={exportPaymentsCsv}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-pale"
+              >
+                <Download size={13} /> Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-pale"
+              >
+                <Printer size={13} /> Print / PDF
+              </button>
+            </div>
+          </div>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[800px] text-left text-xs">
-              <thead className="bg-pale text-[10px] uppercase tracking-wide text-ink-soft"><tr><th className="px-4 py-3">Date / Receipt</th><th className="px-4 py-3">Customer / Transaction</th><th className="px-4 py-3">Cashier</th><th className="px-4 py-3">Method</th><th className="px-4 py-3 text-right">Payment</th><th className="px-4 py-3">Action</th></tr></thead>
+              <thead className="bg-pale text-[10px] uppercase tracking-wide text-ink-soft"><tr><th className="px-4 py-3">Date / Receipt</th><th className="px-4 py-3">Customer / Transaction</th><th className="px-4 py-3">Cashier</th><th className="px-4 py-3">Method</th><th className="px-4 py-3 text-right">Payment</th><th className="px-4 py-3">Actions</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {historyPayments.map((p) => {
                   const r = receivables.find((item) => item.id === p.receivable_id);
                   if (!r) return null;
                   const reversal = reversals.find((item) => item.payment_id === p.id);
-                  return <tr key={p.id} className={reversal ? "opacity-60" : ""}><td className="px-4 py-3"><strong>{p.payment_reference}</strong><div className="text-ink-soft">{new Date(p.payment_date).toLocaleString("en-PH")}</div></td><td className="px-4 py-3">{r.first_name} {r.last_name}<div className="text-ink-soft">{r.original_reference} · {r.description}</div></td><td className="px-4 py-3">{p.cashier_name}</td><td className="px-4 py-3 capitalize">{p.payment_method.replace(/_/g, " ")}</td><td className="px-4 py-3 text-right font-bold">{peso(p.amount)}</td><td className="px-4 py-3">{reversal ? <span className="text-red-700" title={reversal.reason}>REVERSED</span> : canAdjust && <button type="button" onClick={() => setReverseTarget(p)} className="rounded-lg border border-red-200 px-2 py-1 text-red-700">Reverse</button>}</td></tr>;
+                  return (
+                    <tr key={p.id} className={reversal ? "opacity-60" : ""}>
+                      <td className="px-4 py-3"><strong>{p.payment_reference}</strong><div className="text-ink-soft">{new Date(p.payment_date).toLocaleString("en-PH")}</div></td>
+                      <td className="px-4 py-3">{r.first_name} {r.last_name}<div className="text-ink-soft">{r.original_reference} · {r.description}</div></td>
+                      <td className="px-4 py-3">{p.cashier_name}</td>
+                      <td className="px-4 py-3 capitalize">{p.payment_method.replace(/_/g, " ")}</td>
+                      <td className="px-4 py-3 text-right font-bold">{peso(p.amount)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => setDetailTarget(r)} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink hover:bg-pale" title="View Details"><Eye size={12} /> View</button>
+                          <button type="button" onClick={() => setReceipt({ paymentReference: p.payment_reference, receiptType: p.receipt_type, paymentDate: p.payment_date, customerName: `${r.first_name} ${r.last_name}`, customerPhone: r.phone || "", originalReference: r.original_reference, description: r.description, totalDue: r.original_amount, previousPaid: Math.max(0, r.total_paid - p.amount), amountPaid: p.amount, remainingBalance: r.outstanding_balance, paymentMethod: p.payment_method, cashierName: p.cashier_name, branchName: r.branch_name || "" })} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink hover:bg-pale" title="Print Receipt"><Printer size={12} /></button>
+                          {reversal ? <span className="text-red-700" title={reversal.reason}>REVERSED</span> : canAdjust && <button type="button" onClick={() => setReverseTarget(p)} className="rounded-lg border border-red-200 px-2 py-1 text-[11px] text-red-700 hover:bg-red-50">Reverse</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
                 })}
-                {filteredPayments.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-ink-soft">No payment history found.</td></tr>}
+                {historyPayments.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-ink-soft">No payment history found.</td></tr>}
               </tbody>
             </table>
+          </div>
+          <div className="divide-y divide-line md:hidden">
+            {historyPayments.map((p) => {
+              const r = receivables.find((item) => item.id === p.receivable_id);
+              if (!r) return null;
+              const reversal = reversals.find((item) => item.payment_id === p.id);
+              return (
+                <div key={p.id} className={`space-y-2 p-4 text-xs ${reversal ? "opacity-60" : ""}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-ink">{r.first_name} {r.last_name}</p>
+                      <p className="text-[11px] text-ink-soft">{p.payment_reference} · {new Date(p.payment_date).toLocaleDateString("en-PH")}</p>
+                    </div>
+                    <p className="font-bold text-ink">{peso(p.amount)}</p>
+                  </div>
+                  <p className="text-[11px] text-ink-soft">{r.original_reference} · {r.description}</p>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="capitalize text-ink-soft">{p.payment_method.replace(/_/g, " ")} · {p.cashier_name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => setDetailTarget(r)} className="rounded-lg border border-line px-2 py-1 text-[11px] font-semibold">View</button>
+                      {reversal ? <span className="text-red-700">REVERSED</span> : canAdjust && <button type="button" onClick={() => setReverseTarget(p)} className="rounded-lg border border-red-200 px-2 py-1 text-[11px] text-red-700">Reverse</button>}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {historyPayments.length === 0 && <p className="p-8 text-center text-xs text-ink-soft">No payment history found.</p>}
           </div>
         </section>
       )}
