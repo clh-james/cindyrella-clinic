@@ -317,15 +317,6 @@ export function AccountsReceivableClient({
         </div>
       </header>
 
-      <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Accounts receivable sections">
-        {tabs.map((tab) => (
-          <button key={tab} type="button" onClick={() => setActiveTab(tab)}
-            className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${activeTab === tab ? "border-royal bg-royal text-white" : "border-line bg-white text-ink-soft hover:bg-pale"}`}>
-            {tab}
-          </button>
-        ))}
-      </nav>
-
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
         {[
           ["Total Accounts Receivable", peso(totalAR), WalletCards],
