@@ -48,7 +48,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     "July", "August", "September", "October", "November", "December"
   ];
 
-  const salesReport = await generateMonthlySalesReport(supabase, month, year, "all");
+  const salesReport = await generateMonthlySalesReport(supabase, { month, year, branchId: "all" });
 
   return (
     <ReportsClient 
@@ -58,7 +58,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       selectedMonth={month}
       selectedYear={year}
       monthName={monthNames[month - 1] || "Current Month"}
-      monthlyGrandTotal={salesReport.grandTotalSales}
+      monthlyGrandTotal={salesReport.summary.grandTotalSales}
     />
   );
 }
