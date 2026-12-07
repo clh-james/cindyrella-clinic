@@ -464,6 +464,8 @@ export async function generateMonthlySalesReport(
   }
   }
 
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+
   // Double check reconciliation
   const calculatedGrand = totalDeposits + totalPenileMain + totalPenileWalkin + totalOthers;
   const isBalanced = Math.abs(calculatedGrand - grandTotalSales) <= 10; // Accounting for ₱10 Batenga POS adjustment
