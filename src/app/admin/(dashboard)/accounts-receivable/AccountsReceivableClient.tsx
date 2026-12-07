@@ -294,7 +294,7 @@ export function AccountsReceivableClient({
           <div className="flex items-center gap-2">
             <h1 className="font-serif text-2xl font-bold text-ink">Accounts Receivable</h1>
             <span className="rounded-full border border-royal/20 bg-royal/5 px-2.5 py-0.5 text-[11px] font-semibold text-royal">
-              {branchFilter === "all" ? "All Branches" : branches.find((b) => b.id === branchFilter)?.name || "Branch"}
+              {branchId === "all" ? "All Branches" : branches.find((b) => b.id === branchId)?.name || "Branch"}
             </span>
           </div>
           <p className="mt-1 text-sm text-ink-soft">Track customer balances, collect payments, and review aging.</p>
