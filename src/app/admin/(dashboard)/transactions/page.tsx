@@ -62,7 +62,7 @@ export default async function TransactionsPage() {
         created_at: pkg.created_at,
         packagePlan: {
           total_paid: plan.total_paid,
-          total_amount: plan.total_price,
+          total_price: plan.total_price,
           remaining_balance: Math.max(0, plan.total_price - plan.total_paid),
           payment_status: plan.payment_status,
         },
