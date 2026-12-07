@@ -516,8 +516,20 @@ export async function deleteCustomerPackage(packageId: string) {
     .eq("id", packageId);
 
   if (deleteErr) {
-    console.error("Failed to delete customer package:", deleteErr);
-    return { error: deleteErr.message || "Failed to delete package." };
+    if (deleteErr.code === "23503") {
+      // Referenced by immutable A/R ledger; soft-delete by marking cancelled
+      const { error: cancelErr } = await supabase
+        .from("customer_packages")
+        .update({ status: "cancelled" })
+        .eq("id", packageId);
+      if (cancelErr) {
+        console.error("Failed to cancel customer package:", cancelErr);
+        return { error: cancelErr.message || "Failed to delete package." };
+      }
+    } else {
+      console.error("Failed to delete customer package:", deleteErr);
+      return { error: deleteErr.message || "Failed to delete package." };
+    }
   }
 
   // Audit log

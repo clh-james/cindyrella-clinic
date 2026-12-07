@@ -26,7 +26,9 @@ export default async function PackagesPage() {
       .order("created_at", { ascending: false });
 
     if (!pkgsErr && pkgs) {
-      customerPackages = pkgs as unknown as CustomerPackage[];
+      customerPackages = (pkgs as unknown as CustomerPackage[]).filter(
+        (p) => p.status !== "cancelled"
+      );
     }
   } catch (err) {
     console.error("Failed to load customer packages:", err);
