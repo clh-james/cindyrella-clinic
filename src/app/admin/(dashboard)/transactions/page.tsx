@@ -38,8 +38,18 @@ export default async function TransactionsPage() {
       .limit(100),
   ]);
 
+  const apptCustomerDates = new Set(
+    (appointments ?? []).map((a: any) => `${a.customer_id}|${a.appointment_date}`)
+  );
+
   const packageTransactions = (packages ?? [])
-    .filter((pkg: any) => !String(pkg.notes || "").includes("[LinkedTx:"))
+    .filter((pkg: any) => {
+      if (String(pkg.notes || "").includes("[LinkedTx:")) return false;
+      const pkgDate = pkg.start_date || String(pkg.created_at || "").slice(0, 10);
+      if (pkgDate < "2026-12-01") return false;
+      if (apptCustomerDates.has(`${pkg.customer_id}|${pkgDate}`)) return false;
+      return true;
+    })
     .map((pkg: any) => {
       const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
       return {
