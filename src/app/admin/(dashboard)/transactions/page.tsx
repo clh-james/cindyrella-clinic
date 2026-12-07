@@ -32,7 +32,8 @@ export default async function TransactionsPage() {
       .order("created_at", { ascending: false }),
     supabase
       .from("customer_packages")
-      .select("id, customer_id, package_name, price_paid, start_date, notes, created_at, customers(first_name, last_name)")
+      .select("id, customer_id, package_name, price_paid, start_date, notes, created_at, status, customers(first_name, last_name)")
+      .neq("status", "cancelled")
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
