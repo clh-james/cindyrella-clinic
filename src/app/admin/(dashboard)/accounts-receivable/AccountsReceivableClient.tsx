@@ -180,7 +180,9 @@ export function AccountsReceivableClient({
   });
   const historyPayments = payments.filter((payment) => {
     if (String(payment.payment_reference || "").startsWith("AR-IMPORT-")) return false;
-    return filtered.some((r) => r.id === payment.receivable_id);
+    const rec = filtered.find((r) => r.id === payment.receivable_id);
+    if (!rec) return false;
+    return String(payment.payment_date || "").slice(0, 10) > String(rec.purchase_date || "").slice(0, 10);
   });
   const totalCollections = historyPayments
     .filter((payment) => {
