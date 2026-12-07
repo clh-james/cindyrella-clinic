@@ -52,6 +52,9 @@ export default async function TransactionsPage() {
     })
     .map((pkg: any) => {
       const plan = parsePaymentPlanFromNotes(pkg.notes, pkg.id, Number(pkg.price_paid || 0), pkg.created_at);
+      const handlerMatch = String(pkg.notes || "").match(/\[HandledBy:([^\]]+)\]/i);
+      const handlerId = handlerMatch ? handlerMatch[1].trim() : null;
+      const handlerObj = handlerId ? (staffList ?? []).find((s: any) => s.id === handlerId) || null : null;
       return {
         id: `pkg-${pkg.id}`,
         reference_number: plan.reference_number,
@@ -68,7 +71,8 @@ export default async function TransactionsPage() {
         payment_method: plan.payments?.[0]?.payment_method || "cash",
         customers: pkg.customers,
         treatments: { name: pkg.package_name },
-        staff: null,
+        handled_by: handlerId,
+        staff: handlerObj ? { id: handlerObj.id, full_name: handlerObj.full_name } : null,
         notes: pkg.notes,
         created_at: pkg.created_at,
         packagePlan: {

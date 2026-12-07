@@ -695,6 +695,25 @@ export async function setAppointmentHandlers(
 }
 
 export async function setAppointmentHandler(appointmentId: string, staffId: string) {
+  if (appointmentId.startsWith("pkg-")) {
+    const pkgId = appointmentId.slice(4);
+    const adminClient = createAdminClient();
+    const { data: pkg } = await adminClient
+      .from("customer_packages")
+      .select("notes")
+      .eq("id", pkgId)
+      .single();
+    if (!pkg) return { error: "Package not found." };
+    const cleaned = String(pkg.notes || "").replace(/\[HandledBy:[^\]]*\]/gi, "").trim();
+    const newNotes = staffId ? `${cleaned}\n[HandledBy:${staffId}]`.trim() : cleaned;
+    const { error: updErr } = await adminClient
+      .from("customer_packages")
+      .update({ notes: newNotes })
+      .eq("id", pkgId);
+    if (updErr) return { error: updErr.message };
+    revalidatePath("/admin/transactions");
+    return { success: true };
+  }
   if (!staffId) {
     return setAppointmentHandlers(appointmentId, []);
   }
