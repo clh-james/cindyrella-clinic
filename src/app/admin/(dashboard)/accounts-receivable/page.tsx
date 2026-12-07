@@ -47,10 +47,18 @@ export default async function AccountsReceivablePage() {
   if (paymentError) throw new Error(`Failed to load A/R payments: ${paymentError.message}`);
   if (branchError) throw new Error(`Failed to load branches: ${branchError.message}`);
 
-  // Exclude fully-paid standalone package imports (e.g. Lagrama) from A/R ledger & payment history
-  const receivables = (rawReceivables || []).filter(
-    (r) => r.source_type !== "customer_package" && !r.customer_package_id
-  );
+  // Exclude fully-paid standalone package imports (e.g. Lagrama) from A/R ledger & payment history,
+  // while keeping partially-paid packages (e.g. Mark Gil Calvo) in A/R
+  const paidByRecId = new Map<string, number>();
+  for (const p of rawPayments || []) {
+    paidByRecId.set(p.receivable_id, (paidByRecId.get(p.receivable_id) || 0) + Number(p.amount || 0));
+  }
+  const receivables = (rawReceivables || []).filter((r) => {
+    const isPkg = r.source_type === "customer_package" || Boolean(r.customer_package_id);
+    if (!isPkg) return true;
+    const paid = paidByRecId.get(r.id) || 0;
+    return Number(r.original_amount || 0) - paid > 0.01;
+  });
   const validReceivableIds = new Set(receivables.map((r) => r.id));
   const payments = (rawPayments || []).filter((p) => validReceivableIds.has(p.receivable_id));
 
