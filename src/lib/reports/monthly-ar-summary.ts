@@ -51,9 +51,11 @@ export async function getMonthlyArSummary(
   let previousMonthReceivablesCollected = 0;
 
   const recPurchaseMonth = new Map<string, string>();
+  const recPurchaseDate = new Map<string, string>();
   const recIsStandalonePkg = new Set<string>();
   for (const r of receivables) {
     recPurchaseMonth.set(r.id, (r.purchase_date || "").slice(0, 7));
+    recPurchaseDate.set(r.id, (r.purchase_date || "").slice(0, 10));
     if (r.customer_package_id) recIsStandalonePkg.add(r.id);
   }
 
@@ -62,7 +64,11 @@ export async function getMonthlyArSummary(
     paidByRec.set(p.receivable_id, (paidByRec.get(p.receivable_id) || 0) + amt);
 
     const pDate = p.payment_date || "";
-    if (pDate >= startDate && pDate < endDate && !recIsStandalonePkg.has(p.receivable_id)) {
+    const pDateOnly = pDate.slice(0, 10);
+    const origDate = recPurchaseDate.get(p.receivable_id) || "";
+    const isPostPurchase = !origDate || pDateOnly > origDate;
+    const isImport = String((p as { payment_reference?: string }).payment_reference || "").startsWith("AR-IMPORT-");
+    if (pDate >= startDate && pDate < endDate && !recIsStandalonePkg.has(p.receivable_id) && isPostPurchase && !isImport) {
       totalCollections += amt;
       const origMonth = recPurchaseMonth.get(p.receivable_id) || "";
       if (origMonth && origMonth < month) {
