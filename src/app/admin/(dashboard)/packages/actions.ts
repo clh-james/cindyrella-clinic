@@ -506,6 +506,10 @@ export async function deleteCustomerPackage(packageId: string) {
     return { error: "Customer package not found." };
   }
 
+  // Unlink or clean up dependent records before deleting to avoid FK constraint errors
+  await supabase.from("customer_receivables").update({ customer_package_id: null }).eq("customer_package_id", packageId);
+  await supabase.from("package_redemptions").delete().eq("customer_package_id", packageId);
+
   const { error: deleteErr } = await supabase
     .from("customer_packages")
     .delete()
