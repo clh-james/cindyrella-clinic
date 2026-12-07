@@ -347,7 +347,8 @@ export async function generateMonthlySalesReport(
   if (year > 2026 || (year === 2026 && month >= 12)) {
   let pkgQuery = supabase
     .from("customer_packages")
-    .select("id, package_name, price_paid, start_date, branch_id, notes, customers(first_name, last_name)")
+    .select("id, package_name, price_paid, start_date, branch_id, notes, status, customers(first_name, last_name)")
+    .neq("status", "cancelled")
     .gte("start_date", pkgStartStr)
     .lte("start_date", pkgEndStr);
   if (branchId && branchId !== "all") {
@@ -399,19 +400,24 @@ export async function generateMonthlySalesReport(
   // Include A/R balance payments collected during this month (e.g. Jumawan's ₱10k balance paid in Dec)
   const { data: arPayRows } = await supabase
     .from("customer_receivable_payments")
-    .select("id, amount, payment_date, payment_reference, customer_receivables(id, branch_id, description, customer_package_id, customers(first_name, last_name), appointments(client_classification))")
+    .select("id, amount, payment_date, payment_reference, customer_receivables(id, branch_id, description, customer_package_id, purchase_date, customers(first_name, last_name), appointments(client_classification))")
     .gte("payment_date", `${pkgStartStr}T00:00:00+08:00`)
     .lte("payment_date", `${pkgEndStr}T23:59:59+08:00`);
   for (const p of arPayRows || []) {
+    if (String(p.payment_reference || "").startsWith("AR-IMPORT-")) continue;
     const rec = p.customer_receivables as unknown as {
       id?: string;
       branch_id?: string | null;
       description?: string | null;
       customer_package_id?: string | null;
+      purchase_date?: string | null;
       customers?: { first_name?: string; last_name?: string } | null;
       appointments?: { client_classification?: string | null } | null;
     } | null;
     if (!rec || rec.customer_package_id) continue;
+    const payDateOnly = String(p.payment_date || "").slice(0, 10);
+    const purchaseDateOnly = String(rec.purchase_date || "").slice(0, 10);
+    if (purchaseDateOnly && payDateOnly <= purchaseDateOnly) continue;
     if (branchId && branchId !== "all" && rec.branch_id !== branchId) continue;
     const paid = Number(p.amount || 0);
     if (paid <= 0) continue;
