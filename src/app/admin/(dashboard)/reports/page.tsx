@@ -27,10 +27,10 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const startIso = `${startDate}T00:00:00.000Z`;
   const endIso = `${endDate}T23:59:59.999Z`;
   
-  const [appointmentsRes, salesRes, staffRes] = await Promise.all([
+  const [appointmentsRes, salesRes, staffRes, pkgRes, arPayRes] = await Promise.all([
     supabase
       .from("appointments")
-      .select("id, amount_due, status, payment_status, appointment_date, created_at, treatment_id, treatments(name), payment_method, handled_by, commission_amount")
+      .select("id, amount_due, amount_paid, status, payment_status, appointment_date, created_at, treatment_id, treatments(name), payment_method, handled_by, commission_amount")
       .gte("appointment_date", startDate)
       .lte("appointment_date", endDate),
     supabase
@@ -40,8 +40,52 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       .lte("created_at", endIso),
     supabase
       .from("staff")
-      .select("id, full_name, is_active, roles(name)")
+      .select("id, full_name, is_active, roles(name)"),
+    year > 2026 || (year === 2026 && month >= 12)
+      ? supabase
+          .from("customer_packages")
+          .select("id, price_paid, start_date, notes, status")
+          .neq("status", "cancelled")
+          .gte("start_date", startDate)
+          .lte("start_date", endDate)
+      : Promise.resolve({ data: [] }),
+    year > 2026 || (year === 2026 && month >= 12)
+      ? supabase
+          .from("customer_receivable_payments")
+          .select("id, amount, payment_date, payment_method, payment_reference, customer_receivables(customer_package_id, purchase_date)")
+          .gte("payment_date", `${startDate}T00:00:00+08:00`)
+          .lte("payment_date", `${endDate}T23:59:59+08:00`)
+      : Promise.resolve({ data: [] }),
   ]);
+
+  const extraPayments: { amount: number; payment_method: string; handled_by: string | null }[] = [];
+  for (const pkg of (pkgRes.data || []) as { price_paid?: number; notes?: string }[]) {
+    if (String(pkg.notes || "").includes("[LinkedTx:")) continue;
+    const amt = Number(pkg.price_paid || 0);
+    if (amt <= 0) continue;
+    const methodMatch = String(pkg.notes || "").match(/"payment_method"\s*:\s*"([^"]+)"/i);
+    const handlerMatch = String(pkg.notes || "").match(/\[HandledBy:([^\]]+)\]/i);
+    extraPayments.push({
+      amount: amt,
+      payment_method: methodMatch ? methodMatch[1] : "cash",
+      handled_by: handlerMatch ? handlerMatch[1].trim() : null,
+    });
+  }
+  for (const p of (arPayRes.data || []) as { amount?: number; payment_date?: string; payment_method?: string; payment_reference?: string; customer_receivables?: { customer_package_id?: string | null; purchase_date?: string | null } | null }[]) {
+    if (String(p.payment_reference || "").startsWith("AR-IMPORT-")) continue;
+    const rec = p.customer_receivables;
+    if (!rec || rec.customer_package_id) continue;
+    const pDate = String(p.payment_date || "").slice(0, 10);
+    const purchDate = String(rec.purchase_date || "").slice(0, 10);
+    if (purchDate && pDate <= purchDate) continue;
+    const amt = Number(p.amount || 0);
+    if (amt <= 0) continue;
+    extraPayments.push({
+      amount: amt,
+      payment_method: p.payment_method || "cash",
+      handled_by: null,
+    });
+  }
 
   const monthNames = [
     "January", "February", "March", "April", "May", "June",
@@ -59,6 +103,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
       selectedYear={year}
       monthName={monthNames[month - 1] || "Current Month"}
       monthlyGrandTotal={salesReport.summary.grandTotalSales}
+      extraPayments={extraPayments}
     />
   );
 }

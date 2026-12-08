@@ -19,6 +19,7 @@ interface ReportsClientProps {
   selectedYear?: number;
   monthName?: string;
   monthlyGrandTotal?: number;
+  extraPayments?: { amount: number; payment_method: string; handled_by: string | null }[];
 }
 
 export function ReportsClient({ 
@@ -29,6 +30,7 @@ export function ReportsClient({
   selectedYear = new Date().getFullYear(),
   monthName = "Current Month",
   monthlyGrandTotal,
+  extraPayments = [],
 }: ReportsClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -57,9 +59,18 @@ export function ReportsClient({
       bankTransfer: 0,
     };
     
-    [...appointments.filter(a => a.payment_status === "paid"), ...sales].forEach(item => {
+    [
+      ...appointments
+        .filter(a => (a.payment_status === "paid" || a.payment_status === "partially_paid") && a.status !== "cancelled")
+        .map(a => ({
+          payment_method: a.payment_method,
+          amount: a.payment_status === "partially_paid" ? Number(a.amount_paid || 0) : Number(a.amount_due || 0),
+        })),
+      ...sales.map(s => ({ payment_method: s.payment_method, amount: Number(s.total_amount || 0) })),
+      ...extraPayments.map(p => ({ payment_method: p.payment_method, amount: Number(p.amount || 0) })),
+    ].forEach(item => {
       const method = (item.payment_method || "").toLowerCase();
-      const amount = item.amount_due || item.total_amount || 0;
+      const amount = item.amount || 0;
       if (method.includes("cash")) paymentMethods.cash += amount;
       else if (method.includes("gcash") || method.includes("maya")) paymentMethods.gcash += amount;
       else if (method.includes("bank") || method.includes("transfer")) paymentMethods.bankTransfer += amount;
@@ -79,16 +90,32 @@ export function ReportsClient({
     // 5. Staff Performance (Services & Treatments handled + Retail Sales)
     const staffSales = new Map<string, { total: number, count: number, servicesTotal: number, retailTotal: number }>();
     
-    // Add appointments handled by staff
+    // Add appointments handled by staff (paid & partially paid)
     appointments
-      .filter(a => a.payment_status === "paid" && a.status !== "cancelled" && a.handled_by)
+      .filter(a => (a.payment_status === "paid" || a.payment_status === "partially_paid") && a.status !== "cancelled" && a.handled_by)
       .forEach(a => {
         const staffId = a.handled_by;
+        const amt = a.payment_status === "partially_paid" ? Number(a.amount_paid || 0) : Number(a.amount_due || 0);
         const current = staffSales.get(staffId) || { total: 0, count: 0, servicesTotal: 0, retailTotal: 0 };
         staffSales.set(staffId, {
-          total: current.total + (a.amount_due || 0),
+          total: current.total + amt,
           count: current.count + 1,
-          servicesTotal: current.servicesTotal + (a.amount_due || 0),
+          servicesTotal: current.servicesTotal + amt,
+          retailTotal: current.retailTotal,
+        });
+      });
+
+    // Add standalone packages handled by staff
+    extraPayments
+      .filter(p => p.handled_by)
+      .forEach(p => {
+        const staffId = p.handled_by!;
+        const amt = Number(p.amount || 0);
+        const current = staffSales.get(staffId) || { total: 0, count: 0, servicesTotal: 0, retailTotal: 0 };
+        staffSales.set(staffId, {
+          total: current.total + amt,
+          count: current.count + 1,
+          servicesTotal: current.servicesTotal + amt,
           retailTotal: current.retailTotal,
         });
       });
