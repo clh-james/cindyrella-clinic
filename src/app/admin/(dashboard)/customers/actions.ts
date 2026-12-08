@@ -539,10 +539,23 @@ export async function getCompleteClientFile(
           .from("customer_receivable_payments")
           .select("receivable_id, amount")
           .in("receivable_id", recIds);
-        const totalOrig = openRecs.reduce((s: number, r: { original_amount?: number }) => s + Number(r.original_amount || 0), 0);
-        const totalPaidAr = (payRows || [])
-          .reduce((s: number, p: { amount?: number }) => s + Number(p.amount || 0), 0);
-        const arOutstanding = Math.max(0, totalOrig - totalPaidAr);
+        const paidByRec = new Map<string, number>();
+        for (const p of payRows || []) {
+          paidByRec.set(p.receivable_id, (paidByRec.get(p.receivable_id) || 0) + Number(p.amount || 0));
+        }
+        let totalOrig = 0;
+        let totalPaidAr = 0;
+        let arOutstanding = 0;
+        for (const r of openRecs) {
+          const orig = Number(r.original_amount || 0);
+          const paid = paidByRec.get(r.id) || 0;
+          const bal = Math.max(0, orig - paid);
+          if (bal > 0.01) {
+            totalOrig += orig;
+            totalPaidAr += paid;
+            arOutstanding += bal;
+          }
+        }
         if (arOutstanding > 0) {
           completeFile.summary.total_outstanding_balance = roundCurrency(
             Number(completeFile.summary.total_outstanding_balance || 0) + arOutstanding
