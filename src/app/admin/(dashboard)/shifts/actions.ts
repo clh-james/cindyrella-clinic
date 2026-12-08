@@ -68,18 +68,21 @@ export async function closeShift(data: { shiftId: string, actualCash: number, no
   const now = new Date().toISOString();
 
   // Calculate expected cash (Starting Cash + All Cash transactions by this cashier/branch since opened_at)
-  // 1. Walk-in Clinic Treatments / Services (appointments paid in cash, completed/paid, not cancelled)
+  // 1. Walk-in Clinic Treatments / Services (appointments paid or partially paid in cash, not cancelled)
   const { data: apptSales } = await supabase
     .from("appointments")
-    .select("amount_due")
+    .select("amount_due, amount_paid, payment_status")
     .eq("branch_id", shift.branch_id)
     .eq("payment_method", "cash")
-    .eq("payment_status", "paid")
+    .in("payment_status", ["paid", "partially_paid"])
     .neq("status", "cancelled")
     .gte("created_at", shift.opened_at)
     .lte("created_at", now);
 
-  const apptCash = (apptSales || []).reduce((acc, a) => acc + (a.amount_due || 0), 0);
+  const apptCash = (apptSales || []).reduce(
+    (acc, a) => acc + (a.payment_status === "partially_paid" ? Number(a.amount_paid || 0) : Number(a.amount_paid || a.amount_due || 0)),
+    0
+  );
 
   // 2. POS Retail Sales (CASH only)
   const { data: posSales } = await supabase
@@ -91,8 +94,21 @@ export async function closeShift(data: { shiftId: string, actualCash: number, no
     .lte("created_at", now);
 
   const posCash = (posSales || []).reduce((acc, sale) => acc + (sale.total_amount || 0), 0);
+
+  // 2b. Standalone customer_packages paid in cash
+  const { data: pkgSales } = await supabase
+    .from("customer_packages")
+    .select("price_paid, notes, status")
+    .eq("branch_id", shift.branch_id)
+    .neq("status", "cancelled")
+    .gte("created_at", shift.opened_at)
+    .lte("created_at", now);
+
+  const pkgCash = (pkgSales || [])
+    .filter((p) => !String(p.notes || "").includes("[LinkedTx:") && String(p.notes || "").toLowerCase().includes('"payment_method":"cash"'))
+    .reduce((acc, p) => acc + Number(p.price_paid || 0), 0);
   
-  const cashSales = apptCash + posCash;
+  const cashSales = apptCash + posCash + pkgCash;
   const cashRefunds = 0; // Assuming 0 for now as refunds are not fully implemented
 
   // 3. Physical Cash Disbursements / Operating Expenses paid from drawer during this shift

@@ -20,13 +20,13 @@ export default async function ShiftsPage() {
   const processedShifts = await Promise.all((shifts || []).map(async (shift) => {
     if (shift.status !== "open") return shift;
 
-    // 1. Walk-in clinic treatments (appointments paid in cash)
+    // 1. Walk-in clinic treatments (appointments paid or partially paid in cash)
     const { data: apptSales } = await supabase
       .from("appointments")
-      .select("amount_due")
+      .select("amount_due, amount_paid, payment_status")
       .eq("branch_id", shift.branch_id)
       .eq("payment_method", "cash")
-      .eq("payment_status", "paid")
+      .in("payment_status", ["paid", "partially_paid"])
       .neq("status", "cancelled")
       .gte("created_at", shift.opened_at);
 
@@ -38,9 +38,23 @@ export default async function ShiftsPage() {
       .eq("payment_method", "cash")
       .gte("created_at", shift.opened_at);
 
-    const apptCash = (apptSales || []).reduce((sum, a) => sum + (a.amount_due || 0), 0);
+    // 3. Standalone customer_packages paid in cash
+    const { data: pkgSales } = await supabase
+      .from("customer_packages")
+      .select("price_paid, notes, status")
+      .eq("branch_id", shift.branch_id)
+      .neq("status", "cancelled")
+      .gte("created_at", shift.opened_at);
+
+    const apptCash = (apptSales || []).reduce(
+      (sum, a) => sum + (a.payment_status === "partially_paid" ? Number(a.amount_paid || 0) : Number(a.amount_paid || a.amount_due || 0)),
+      0
+    );
     const posCash = (posSales || []).reduce((sum, s) => sum + (s.total_amount || 0), 0);
-    const liveCashSales = apptCash + posCash;
+    const pkgCash = (pkgSales || [])
+      .filter((p) => !String(p.notes || "").includes("[LinkedTx:") && String(p.notes || "").toLowerCase().includes('"payment_method":"cash"'))
+      .reduce((sum, p) => sum + Number(p.price_paid || 0), 0);
+    const liveCashSales = apptCash + posCash + pkgCash;
     const liveExpectedCash = (shift.starting_cash || 0) + liveCashSales - (shift.cash_refunds || 0);
 
     return {
