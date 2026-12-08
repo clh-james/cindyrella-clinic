@@ -27,7 +27,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const startIso = `${startDate}T00:00:00.000Z`;
   const endIso = `${endDate}T23:59:59.999Z`;
   
-  const [appointmentsRes, salesRes, staffRes, pkgRes, arPayRes] = await Promise.all([
+  const [appointmentsRes, salesRes, staffRes, pkgRes, arPayRes, laterPayRes] = await Promise.all([
     supabase
       .from("appointments")
       .select("id, amount_due, amount_paid, status, payment_status, appointment_date, created_at, treatment_id, treatments(name), payment_method, handled_by, commission_amount")
@@ -56,7 +56,28 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           .gte("payment_date", `${startDate}T00:00:00+08:00`)
           .lte("payment_date", `${endDate}T23:59:59+08:00`)
       : Promise.resolve({ data: [] }),
+    supabase
+      .from("customer_receivable_payments")
+      .select("amount, customer_receivables(appointment_id)")
+      .gt("payment_date", `${endDate}T23:59:59+08:00`),
   ]);
+
+  const laterPaidByAppt = new Map<string, number>();
+  for (const lp of (laterPayRes.data || []) as { amount?: number; customer_receivables?: { appointment_id?: string | null } | null }[]) {
+    const apptId = lp.customer_receivables?.appointment_id;
+    if (apptId) {
+      laterPaidByAppt.set(apptId, (laterPaidByAppt.get(apptId) || 0) + Number(lp.amount || 0));
+    }
+  }
+  const adjustedAppointments = (appointmentsRes.data || []).map((a) => {
+    const later = laterPaidByAppt.get(a.id) || 0;
+    if (later <= 0) return a;
+    return {
+      ...a,
+      amount_due: Math.max(0, Number(a.amount_due || 0) - later),
+      amount_paid: Math.max(0, Number(a.amount_paid || 0) - later),
+    };
+  });
 
   const extraPayments: { amount: number; payment_method: string; handled_by: string | null }[] = [];
   for (const pkg of (pkgRes.data || []) as { price_paid?: number; notes?: string }[]) {
@@ -96,7 +117,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
 
   return (
     <ReportsClient 
-      appointments={appointmentsRes.data || []} 
+      appointments={adjustedAppointments} 
       sales={salesRes.data || []} 
       staff={staffRes.data || []}
       selectedMonth={month}
