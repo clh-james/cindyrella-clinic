@@ -6,6 +6,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import {
   Search,
   User,
@@ -24,9 +25,10 @@ import {
   Camera,
   ShieldCheck,
   Stethoscope,
+  GitMerge,
 } from "lucide-react";
 import type { CompleteClientFile } from "./types";
-import { getCompleteClientFile, logClientFileExport } from "./actions";
+import { getCompleteClientFile, logClientFileExport, mergeDuplicateCustomers } from "./actions";
 import { generateClientFileExcel } from "@/lib/customers/client-file-excel";
 import { ClientHistoryModal } from "@/components/admin/customers/ClientHistoryModal";
 import { ExtractClientFileModal } from "@/components/admin/customers/ExtractClientFileModal";
@@ -67,7 +69,49 @@ export function CustomersClient({
   canPay,
   isSuperAdmin,
 }: CustomersClientProps) {
-  const [customers] = useState<CustomerListItem[]>(initialCustomers);
+  const router = useRouter();
+  const [customers, setCustomers] = useState<CustomerListItem[]>(initialCustomers);
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [keepClientId, setKeepClientId] = useState("");
+  const [dupClientId, setDupClientId] = useState("");
+  const [merging, setMerging] = useState(false);
+
+  const potentialDuplicates = useMemo(() => {
+    const byName = new Map<string, CustomerListItem[]>();
+    for (const c of customers) {
+      const key = `${c.first_name || ""} ${c.last_name || ""}`.trim().toLowerCase().replace(/\s+/g, " ");
+      if (!key) continue;
+      const list = byName.get(key) || [];
+      list.push(c);
+      byName.set(key, list);
+    }
+    return [...byName.entries()]
+      .filter(([, list]) => list.length > 1)
+      .map(([name, list]) => ({ name, list }));
+  }, [customers]);
+
+  const handleMerge = async () => {
+    if (!keepClientId || !dupClientId || keepClientId === dupClientId) {
+      toast.error("Please select two different clients.");
+      return;
+    }
+    setMerging(true);
+    try {
+      const res = await mergeDuplicateCustomers(keepClientId, dupClientId);
+      if (!res.success) {
+        toast.error(res.error || "Failed to merge clients.");
+      } else {
+        toast.success("Duplicate client merged successfully.");
+        setCustomers((prev) => prev.filter((c) => c.id !== dupClientId));
+        setKeepClientId("");
+        setDupClientId("");
+        setShowMergeModal(false);
+        router.refresh();
+      }
+    } finally {
+      setMerging(false);
+    }
+  };
   const [searchTerm, setSearchTerm] = useState("");
   const [branchFilter, setBranchFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -245,6 +289,20 @@ export function CustomersClient({
             <option value="active">Active Accounts</option>
             <option value="inactive">Inactive</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setShowMergeModal(true)}
+            className="inline-flex items-center gap-1.5 text-xs border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold rounded-lg px-3 py-1.5 transition-colors"
+          >
+            <GitMerge className="w-3.5 h-3.5" />
+            Merge Duplicates
+            {potentialDuplicates.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-amber-600 text-white px-1.5 py-0.2 text-[10px]">
+                {potentialDuplicates.length}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -505,6 +563,116 @@ export function CustomersClient({
           canPay={canPay}
           onRefresh={() => handleOpenHistory(selectedClientFile.client.id, historyInitialTab)}
         />
+      )}
+
+      {/* MERGE DUPLICATE CLIENTS MODAL */}
+      {showMergeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Merge Duplicate Clients</h2>
+                <p className="text-xs text-slate-500">
+                  Moves all appointments, packages, and A/R records from the duplicate into the primary client.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMergeModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {potentialDuplicates.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                  Auto-Detected Duplicates ({potentialDuplicates.length})
+                </p>
+                <div className="max-h-36 overflow-y-auto space-y-1.5">
+                  {potentialDuplicates.map((grp) => (
+                    <div
+                      key={grp.name}
+                      className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-xs border border-amber-100"
+                    >
+                      <span className="font-semibold text-slate-800 capitalize">
+                        {grp.name} ({grp.list.length} records)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKeepClientId(grp.list[0].id);
+                          setDupClientId(grp.list[1].id);
+                        }}
+                        className="rounded-md bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                      >
+                        Select Pair
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Primary Client (Keep)
+                </label>
+                <select
+                  value={keepClientId}
+                  onChange={(e) => setKeepClientId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="">-- Select primary client --</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.first_name} {c.last_name} ({c.phone || "No phone"} · {c.customer_code || c.id.slice(0, 6)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Duplicate Client (Merge &amp; Remove)
+                </label>
+                <select
+                  value={dupClientId}
+                  onChange={(e) => setDupClientId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="">-- Select duplicate client --</option>
+                  {customers
+                    .filter((c) => c.id !== keepClientId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.first_name} {c.last_name} ({c.phone || "No phone"} · {c.customer_code || c.id.slice(0, 6)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowMergeModal(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={merging || !keepClientId || !dupClientId}
+                onClick={handleMerge}
+                className="rounded-lg bg-royal px-4 py-1.5 text-xs font-semibold text-white hover:bg-royal/90 disabled:opacity-50"
+              >
+                {merging ? "Merging..." : "Confirm Merge"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

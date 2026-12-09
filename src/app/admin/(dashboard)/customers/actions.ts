@@ -1607,3 +1607,66 @@ export async function deleteClinicalChart(
     return { success: false, error: err.message || "Failed to delete clinical chart." };
   }
 }
+
+export async function mergeDuplicateCustomers(
+  keepCustomerId: string,
+  duplicateCustomerId: string
+): Promise<{ success: boolean; error?: string }> {
+  const staff = await requireStaff();
+  if (!keepCustomerId || !duplicateCustomerId || keepCustomerId === duplicateCustomerId) {
+    return { success: false, error: "Please select two different clients to merge." };
+  }
+  const supabase = createAdminClient();
+  try {
+    const [{ data: keepCust }, { data: dupCust }] = await Promise.all([
+      supabase.from("customers").select("id, first_name, last_name, phone, email").eq("id", keepCustomerId).single(),
+      supabase.from("customers").select("id, first_name, last_name, phone, email").eq("id", duplicateCustomerId).single(),
+    ]);
+    if (!keepCust || !dupCust) {
+      return { success: false, error: "One or both client records could not be found." };
+    }
+
+    // Reassign all linked records to keepCustomerId
+    await Promise.all([
+      supabase.from("appointments").update({ customer_id: keepCustomerId }).eq("customer_id", duplicateCustomerId),
+      supabase.from("customer_packages").update({ customer_id: keepCustomerId }).eq("customer_id", duplicateCustomerId),
+      supabase.from("customer_receivables").update({ customer_id: keepCustomerId }).eq("customer_id", duplicateCustomerId),
+      supabase.from("client_audit_logs").update({ customer_id: keepCustomerId }).eq("customer_id", duplicateCustomerId),
+    ]);
+
+    // Preserve better phone/email if keepCust is missing or has placeholder walkin email
+    const updates: Record<string, string> = {};
+    if ((!keepCust.phone || keepCust.phone.length < 7) && dupCust.phone && dupCust.phone.length >= 7) {
+      updates.phone = dupCust.phone;
+    }
+    if ((!keepCust.email || keepCust.email.startsWith("walkin-")) && dupCust.email && !dupCust.email.startsWith("walkin-")) {
+      updates.email = dupCust.email;
+    }
+    if (Object.keys(updates).length > 0) {
+      await supabase.from("customers").update(updates).eq("id", keepCustomerId);
+    }
+
+    const { error: delErr } = await supabase.from("customers").delete().eq("id", duplicateCustomerId);
+    if (delErr) {
+      return { success: false, error: delErr.message };
+    }
+
+    await supabase.from("client_audit_logs").insert({
+      action: "CLIENT_MERGED",
+      customer_id: keepCustomerId,
+      actor_id: staff.id,
+      export_type: "MERGE",
+      branch_id: staff.branchId || null,
+      metadata: {
+        actor: staff.fullName,
+        merged_from_id: duplicateCustomerId,
+        merged_from_name: `${dupCust.first_name || ""} ${dupCust.last_name || ""}`.trim(),
+      },
+    });
+
+    revalidatePath("/admin/customers");
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to merge clients." };
+  }
+}
