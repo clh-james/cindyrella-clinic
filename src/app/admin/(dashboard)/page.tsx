@@ -3,6 +3,7 @@ import { RevenueChart } from "@/components/admin/RevenueChart";
 import { CalendarDays, PhilippinePeso, TrendingUp, Users, Coins, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { getMyDailyCommissions } from "@/app/admin/(dashboard)/payroll/actions";
+import { generateMonthlySalesReport } from "@/lib/reports/monthly-sales-engine";
 
 const peso = (n: number) => `₱${n.toLocaleString("en-PH")}`;
 
@@ -106,10 +107,23 @@ export default async function AdminOverview() {
     personalComms = null;
   }
 
+  const now = new Date();
+  let syncedMonthRevenue = monthRevenue;
+  try {
+    const salesReport = await generateMonthlySalesReport(supabase, {
+      month: now.getMonth() + 1,
+      year: now.getFullYear(),
+      branchId: "all",
+    });
+    syncedMonthRevenue = salesReport.summary.grandTotalSales;
+  } catch {
+    // fallback to monthRevenue
+  }
+
   const stats = [
     { label: "Today's bookings", value: String(todayApptsList.length), icon: CalendarDays },
     { label: "Today's revenue", value: peso(todayRevenue), icon: PhilippinePeso },
-    { label: "Monthly revenue", value: peso(monthRevenue), icon: TrendingUp },
+    { label: "Monthly revenue", value: peso(syncedMonthRevenue), icon: TrendingUp },
     { label: "New clients (month)", value: String(newClientIds.size), icon: Users },
   ];
 
