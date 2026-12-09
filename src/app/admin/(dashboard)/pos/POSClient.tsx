@@ -41,6 +41,11 @@ export function POSClient({
   const [partialPaymentAmount, setPartialPaymentAmount] = useState("");
   const [cart, setCart] = useState<{ id: string; name: string; price: number; quantity: number; maxStock?: number; isVariablePrice?: boolean }[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "maya" | "bank_transfer">("cash");
+  const [useSplitPayment, setUseSplitPayment] = useState(false);
+  const [splitCash, setSplitCash] = useState("");
+  const [splitMaya, setSplitMaya] = useState("");
+  const [splitBank, setSplitBank] = useState("");
+  const [splitCard, setSplitCard] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [clientClassification, setClientClassification] = useState<"walk-in" | "booked" | "boosting_from_main">("walk-in");
@@ -462,7 +467,30 @@ export function POSClient({
     setError(null);
 
     let res;
-    const trimmedPaymentRef = referenceNumber.trim() || undefined;
+    let effectiveMethod = paymentMethod;
+    let trimmedPaymentRef = referenceNumber.trim() || undefined;
+    if (useSplitPayment && paymentMode !== "credit") {
+      const sCash = Math.max(0, Number(splitCash) || 0);
+      const sMaya = Math.max(0, Number(splitMaya) || 0);
+      const sBank = Math.max(0, Number(splitBank) || 0);
+      const sCard = Math.max(0, Number(splitCard) || 0);
+      const splitTotal = Math.round((sCash + sMaya + sBank + sCard) * 100) / 100;
+      if (Math.abs(splitTotal - amountToCollect) > 0.01) {
+        setError(`Split payment total (₱${splitTotal.toLocaleString("en-PH")}) must equal amount to collect (₱${amountToCollect.toLocaleString("en-PH")}).`);
+        setLoading(false);
+        return;
+      }
+      const pairs: ["cash" | "maya" | "bank_transfer" | "card", number][] = [
+        ["cash", sCash],
+        ["maya", sMaya],
+        ["bank_transfer", sBank],
+        ["card", sCard],
+      ];
+      pairs.sort((a, b) => b[1] - a[1]);
+      effectiveMethod = pairs[0][0];
+      const splitTag = `[SplitPayments:${JSON.stringify({ cash: sCash, maya: sMaya, bank_transfer: sBank, card: sCard })}]`;
+      trimmedPaymentRef = trimmedPaymentRef ? `${trimmedPaymentRef} ${splitTag}` : splitTag;
+    }
     if (mode === "walkin") {
       res = await processPOSWalkin({
         items: cart,
@@ -472,7 +500,7 @@ export function POSClient({
         clientClassification,
         handledBy: handledBy || undefined,
         handlers: allHandlersPayload,
-        paymentMethod,
+        paymentMethod: effectiveMethod,
         paymentReference: trimmedPaymentRef,
         amountDue: total,
         amountPaid: amountToCollect,
@@ -486,7 +514,7 @@ export function POSClient({
         customerName: customerName || undefined,
         customerPhone: customerPhone || undefined,
         clientClassification,
-        paymentMethod,
+        paymentMethod: effectiveMethod,
         paymentReference: trimmedPaymentRef,
         amountDue: total,
         discountAmount,
@@ -813,10 +841,65 @@ export function POSClient({
             <div className="mb-4 bg-white p-3 rounded-xl border border-line shadow-2xs">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-semibold text-ink-soft uppercase tracking-wider">Payment Method</span>
-                <span className="text-[11px] font-bold text-royal">
-                  {getPaymentMethodLabel(paymentMethod)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseSplitPayment((v) => !v);
+                      setSplitCash("");
+                      setSplitMaya("");
+                      setSplitBank("");
+                      setSplitCard("");
+                    }}
+                    className={`rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                      useSplitPayment
+                        ? "border-royal bg-royal text-white"
+                        : "border-line bg-pale text-ink-soft hover:text-ink"
+                    }`}
+                  >
+                    {useSplitPayment ? "Split Payment: ON" : "Split Payment"}
+                  </button>
+                  {!useSplitPayment && (
+                    <span className="text-[11px] font-bold text-royal">
+                      {getPaymentMethodLabel(paymentMethod)}
+                    </span>
+                  )}
+                </div>
               </div>
+              {useSplitPayment && paymentMode !== "credit" && (
+                <div className="mb-3 rounded-xl border border-royal/20 bg-royal/5 p-3 space-y-2">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-ink-soft">Cash (₱)</span>
+                      <input type="number" min="0" step="0.01" value={splitCash} onChange={(e) => setSplitCash(e.target.value)} placeholder="0" className="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs" />
+                    </label>
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-ink-soft">Maya / GCash (₱)</span>
+                      <input type="number" min="0" step="0.01" value={splitMaya} onChange={(e) => setSplitMaya(e.target.value)} placeholder="0" className="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs" />
+                    </label>
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-ink-soft">Bank Transfer (₱)</span>
+                      <input type="number" min="0" step="0.01" value={splitBank} onChange={(e) => setSplitBank(e.target.value)} placeholder="0" className="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs" />
+                    </label>
+                    <label className="block">
+                      <span className="text-[11px] font-semibold text-ink-soft">Credit / Debit Card (₱)</span>
+                      <input type="number" min="0" step="0.01" value={splitCard} onChange={(e) => setSplitCard(e.target.value)} placeholder="0" className="mt-0.5 w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs" />
+                    </label>
+                  </div>
+                  {(() => {
+                    const sTotal = (Number(splitCash) || 0) + (Number(splitMaya) || 0) + (Number(splitBank) || 0) + (Number(splitCard) || 0);
+                    const diff = Math.round((amountToCollect - sTotal) * 100) / 100;
+                    return (
+                      <div className="flex items-center justify-between pt-1 text-[11px] font-semibold">
+                        <span className="text-ink-soft">Split Total: ₱{sTotal.toLocaleString("en-PH")} / ₱{amountToCollect.toLocaleString("en-PH")}</span>
+                        <span className={Math.abs(diff) <= 0.01 ? "text-emerald-700" : "text-amber-700"}>
+                          {Math.abs(diff) <= 0.01 ? "Exact Match ✓" : diff > 0 ? `Remaining: ₱${diff.toLocaleString("en-PH")}` : `Over by: ₱${Math.abs(diff).toLocaleString("en-PH")}`}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
               <div className="grid grid-cols-2 xs:grid-cols-4 gap-1.5">
                 {mode === "walkin" && (
                   <div className="mb-4 space-y-3">
