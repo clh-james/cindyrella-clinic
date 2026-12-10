@@ -16,8 +16,10 @@ export default async function FinancialStatementsPage() {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
-  const startDate = new Date(year, month, 1).toISOString().slice(0, 10);
-  const endDate = new Date(year, month + 1, 0).toISOString().slice(0, 10);
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const startDate = fmt(new Date(year, month, 1));
+  const endDate = fmt(new Date(year, month + 1, 0));
   const asOfDate = endDate;
 
   // Fetch branches

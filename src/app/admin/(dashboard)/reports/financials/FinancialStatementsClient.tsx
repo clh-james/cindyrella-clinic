@@ -221,13 +221,16 @@ export function FinancialStatementsClient({
     let e = "";
     let asOf = "";
 
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
     if (preset === "this_month") {
-      s = new Date(y, m, 1).toISOString().slice(0, 10);
-      e = new Date(y, m + 1, 0).toISOString().slice(0, 10);
+      s = fmt(new Date(y, m, 1));
+      e = fmt(new Date(y, m + 1, 0));
       asOf = e;
     } else if (preset === "last_month") {
-      s = new Date(y, m - 1, 1).toISOString().slice(0, 10);
-      e = new Date(y, m, 0).toISOString().slice(0, 10);
+      s = fmt(new Date(y, m - 1, 1));
+      e = fmt(new Date(y, m, 0));
       asOf = e;
     } else if (preset === "q4") {
       s = `${y}-10-01`;
@@ -235,7 +238,7 @@ export function FinancialStatementsClient({
       asOf = e;
     } else if (preset === "ytd") {
       s = `${y}-01-01`;
-      e = now.toISOString().slice(0, 10);
+      e = fmt(now);
       asOf = e;
     }
 
