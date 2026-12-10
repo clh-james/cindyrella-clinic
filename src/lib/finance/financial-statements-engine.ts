@@ -50,7 +50,7 @@ export async function calculateIncomeStatement(
   let apptQuery = supabase
     .from("appointments")
     .select(`
-      id, amount_due, discount_amount, payment_status, status, 
+      id, amount_due, amount_paid, discount_amount, payment_status, status, 
       payment_method, appointment_date, created_at, branch_id
     `)
     .gte("appointment_date", startDate)
@@ -96,13 +96,51 @@ export async function calculateIncomeStatement(
 
   let arPaymentQuery = supabase
     .from("customer_receivable_payments")
-    .select("id, receivable_id, amount, payment_method, payment_date, branch_id")
+    .select("id, receivable_id, amount, payment_method, payment_date, payment_reference, branch_id, customer_receivables(customer_package_id, purchase_date)")
     .gte("payment_date", startIso)
     .lte("payment_date", endIso);
   if (branchScope.id) {
     arPaymentQuery = arPaymentQuery.eq("branch_id", branchScope.id);
   }
-  const { data: arPayments } = await arPaymentQuery;
+  const { data: rawArPayments } = await arPaymentQuery;
+  const arPayments = (rawArPayments || []).filter((p: any) => {
+    if (String(p.payment_reference || "").startsWith("AR-IMPORT-")) return false;
+    const rec = Array.isArray(p.customer_receivables) ? p.customer_receivables[0] : p.customer_receivables;
+    if (rec?.customer_package_id) return false;
+    const pDate = String(p.payment_date || "").slice(0, 10);
+    const purchDate = String(rec?.purchase_date || "").slice(0, 10);
+    if (purchDate && pDate <= purchDate) return false;
+    return true;
+  });
+
+  // Fetch post-period A/R balance payments so earlier months stay exact
+  const laterPaidByAppt = new Map<string, number>();
+  const { data: laterPayRows } = await supabase
+    .from("customer_receivable_payments")
+    .select("amount, customer_receivables(appointment_id)")
+    .gt("payment_date", endIso);
+  for (const lp of (laterPayRows || []) as any[]) {
+    const rec = Array.isArray(lp.customer_receivables) ? lp.customer_receivables[0] : lp.customer_receivables;
+    if (rec?.appointment_id) {
+      laterPaidByAppt.set(rec.appointment_id, (laterPaidByAppt.get(rec.appointment_id) || 0) + Number(lp.amount || 0));
+    }
+  }
+
+  // Fetch standalone customer_packages sold in this period (starting Dec 2026)
+  let standalonePackages: any[] = [];
+  if (endDate >= "2026-12-01") {
+    let pkgQ = supabase
+      .from("customer_packages")
+      .select("id, price_paid, start_date, notes, status, branch_id")
+      .neq("status", "cancelled")
+      .gte("start_date", startDate < "2026-12-01" ? "2026-12-01" : startDate)
+      .lte("start_date", endDate);
+    if (branchScope.id) {
+      pkgQ = pkgQ.eq("branch_id", branchScope.id);
+    }
+    const { data: pkgRows } = await pkgQ;
+    standalonePackages = (pkgRows || []).filter((p: any) => !String(p.notes || "").includes("[LinkedTx:"));
+  }
 
   let arReversalQuery = supabase
     .from("customer_receivable_reversals")
@@ -218,15 +256,15 @@ export async function calculateIncomeStatement(
     else byPaymentMethod.other += amt;
   };
 
-  (appointments || []).forEach(a => {
-    if (a.payment_status === "paid" || a.status === "completed") {
-      const amtPaid = Number(a.amount_due) || 0;
+  (appointments || []).forEach((a: any) => {
+    if (a.payment_status === "paid" || a.payment_status === "partially_paid" || a.status === "completed") {
+      const rawPaid =
+        a.amount_paid != null && (Number(a.amount_paid) > 0 || a.payment_status === "partially_paid")
+          ? Number(a.amount_paid)
+          : Number(a.amount_due || 0);
+      const laterPaid = laterPaidByAppt.get(a.id) || 0;
+      const amtPaid = Math.max(0, rawPaid - laterPaid);
       const discount = Number(a.discount_amount) || 0;
-      // In POS and Appointments, amount_due is the net amount billed to the customer.
-      // Under standard accounting:
-      // Gross Service Revenue is the catalog/menu price before discount (amtPaid + discount).
-      // Promotional Discounts & Vouchers records the total discount applied.
-      // Net Operating Revenue = Gross Revenue - Discounts, which matches the actual cash/revenue collected.
       serviceRevenue += (amtPaid + discount);
       discountsAndPromos += discount;
       if (!arAppointmentIds.has(a.id)) {
@@ -235,9 +273,25 @@ export async function calculateIncomeStatement(
     }
   });
 
+  // Add post-purchase A/R balance collections in this period (starting Dec 2026) to serviceRevenue
+  if (endDate >= "2026-12-01") {
+    for (const p of arPayments) {
+      serviceRevenue += Number(p.amount || 0);
+    }
+  }
+
   let retailProductRevenue = 0;
   let packageRevenue = 0;
   let retailProductsWholesaleCost = 0;
+
+  for (const pkg of standalonePackages) {
+    const paid = Number(pkg.price_paid || 0);
+    if (paid > 0) {
+      packageRevenue += paid;
+      const methodMatch = String(pkg.notes || "").match(/"payment_method"\s*:\s*"([^"]+)"/i);
+      tallyPayment(methodMatch ? methodMatch[1] : "cash", paid);
+    }
+  }
 
   (posSales || []).forEach(s => {
     const amtPaid = Number(s.total_amount) || 0;
