@@ -1069,10 +1069,10 @@ export function POSClient({
   const [showMobileCart, setShowMobileCart] = useState(false);
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100vh-80px)] overflow-hidden bg-[#f4f7f9] -mx-3 -my-3 sm:-mx-5 sm:-my-5 md:-mx-6 md:-my-6 lg:-mx-8 lg:-my-8 xl:-mx-10 xl:-my-10 relative">
+    <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100dvh-44px)] overflow-hidden bg-[#f4f7f9] -mx-3 -my-3 sm:-mx-5 sm:-my-5 md:-mx-6 md:-my-6 lg:-mx-8 lg:-my-8 xl:-mx-10 xl:-my-10 relative">
       
       {/* HEADER TOP BAR */}
-      <div className="h-14 sm:h-16 bg-white border-b border-line px-2.5 sm:px-4 md:px-6 flex items-center justify-between shrink-0 shadow-xs z-10 gap-1.5 sm:gap-3">
+      <div className="h-12 sm:h-13 bg-white border-b border-line px-2.5 sm:px-4 md:px-5 flex items-center justify-between shrink-0 shadow-xs z-10 gap-1.5 sm:gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-base sm:text-lg md:text-xl font-semibold text-ink flex items-center gap-1.5 truncate">
             <span className="hidden sm:inline">Point of Sale</span>
@@ -1329,9 +1329,9 @@ export function POSClient({
         `} onClick={() => setShowMobileCart(false)}></div>
         
         <div className={`
-          fixed lg:static inset-y-0 right-0 z-50 w-full sm:w-[420px] lg:w-[400px] xl:w-[440px]
+          fixed lg:static inset-y-0 right-0 z-50 w-full sm:w-[400px] lg:w-[360px] xl:w-[400px]
           bg-white lg:border-l border-line shadow-2xl lg:shadow-[-4px_0_24px_rgba(0,0,0,0.02)] 
-          flex flex-col shrink-0 transition-transform duration-300 ease-in-out
+          flex flex-col min-h-0 overflow-hidden shrink-0 transition-transform duration-300 ease-in-out
           ${showMobileCart ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
         `}>
           
