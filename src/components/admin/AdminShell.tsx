@@ -621,7 +621,7 @@ export function AdminShell({
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-y-auto">
+      <main className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-y-auto overflow-x-hidden">
         {/* Mobile Header (Visible only on small screens) */}
         <header className="sticky top-0 z-20 flex h-14 sm:h-16 shrink-0 items-center justify-between border-b border-line bg-white/90 backdrop-blur-md px-3 sm:px-4 shadow-sm md:hidden">
           <div className="flex items-center gap-2 sm:gap-3">
@@ -643,7 +643,7 @@ export function AdminShell({
         </header>
 
         {/* Desktop Header Bar with In-App Notifications */}
-        <header className="hidden md:flex h-12 shrink-0 items-center justify-between border-b border-line/60 bg-white/60 backdrop-blur-md px-6 lg:px-8 sticky top-0 z-20">
+        <header className="hidden md:flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-white/60 backdrop-blur-md px-4 lg:px-6 sticky top-0 z-20">
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold text-ink-soft uppercase tracking-wider">
               Operations & Facility Overheads
